@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+#
+# Copyright (C) 2025 The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+import collections
+import csv
+import io
+import itertools
+
+from typing import Any, List, Dict
+from runnables.run_system_probe.system_probe_interface import (
+    SystemProbeResult,
+)
+from utils import make_and_write_file
+
+
+def write_all_results(
+    results: List[SystemProbeResult],
+    output_directory: str,
+):
+    """Write all results to the output directory."""
+    _write_all_n_runs(results, output_directory)
+    _write_aggregates(results, output_directory)
+    _write_intra_device_aggregate_diffs(results, output_directory)
+
+
+def _get_device_aggregates(
+      results: List[SystemProbeResult],
+) -> Dict[int, Any]:
+    """Restructures result data into a per-device, per-system-probe dict."""
+    device_aggregates_dict = collections.defaultdict(dict)
+    for result in [r for r in results if r.probe_result_config.is_aggregate]:
+        device_name = result.android_device.device_name
+        device_aggregates_dict[device_name][type(result)] = result
+    return device_aggregates_dict
+
+
+def _calculate_aggregate_diffs(
+    device_aggregates_dict: Dict[int, Any]
+) -> List[SystemProbeResult]:
+    """Calculates diffs across device aggregates."""
+    diff_results: List[SystemProbeResult] = []
+    for device_1_num, device_2_num in itertools.permutations(
+        device_aggregates_dict.keys(), 2
+    ):
+        device_1_probes = device_aggregates_dict[device_1_num]
+        device_2_probes = device_aggregates_dict[device_2_num]
+
+        for probe_type in device_1_probes.keys() & device_2_probes.keys():
+            result1 = device_1_probes[probe_type]
+            result2 = device_2_probes[probe_type]
+            diff_results.append(result1.compare_against(result2, probe_type))
+    return diff_results
+
+
+def _write_intra_device_aggregate_diffs(
+      results: List[SystemProbeResult],
+      output_directory: str,
+) -> None:
+    """Write diffs between device aggregates."""
+    device_aggregates_dict = _get_device_aggregates(results)
+    for diff_result in _calculate_aggregate_diffs(device_aggregates_dict):
+        diff_result.write_out(output_directory)
+
+
+def _write_aggregates(
+      results: List[SystemProbeResult],
+      output_directory: str,
+) -> None:
+    """Write the aggregate data across N runs."""
+    for result in [r for r in results if r.probe_result_config.is_aggregate]:
+        result.write_out(output_directory)
+
+
+def _group_non_aggregate_results(
+    results: List[SystemProbeResult]
+) -> Dict[tuple, List[SystemProbeResult]]:
+    """Groups non-aggregate results by (system_probe_type, device_name)."""
+    grouped_results = collections.defaultdict(list)
+    for r in results:
+        if not r.probe_result_config.is_aggregate:
+            key = (type(r), r.android_device.device_name)
+            grouped_results[key].append(r)
+    return grouped_results
+
+
+def _convert_results_to_csv(filtered_results: List[SystemProbeResult]) -> str:
+    """Converts a list of results to a CSV string."""
+    data_by_key = collections.defaultdict(list)
+    for result in filtered_results:
+        for key in result.data.keys():
+            data_by_key[key].append(result)
+
+    output = io.StringIO()
+    fieldnames = ["name"] + [
+        f"device{r.android_device.device_name}_{i}"
+        for i, r in enumerate(filtered_results)
+    ]
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+
+    for row_key, row_values in data_by_key.items():
+        row = {"name": row_key}
+        row.update(
+            {
+                f"device{r.android_device.device_name}_{i}": r.data[row_key]
+                for i, r in enumerate(row_values)
+            }
+        )
+        writer.writerow(row)
+    return output.getvalue()
+
+
+def _write_all_n_runs(
+      results: List[SystemProbeResult],
+      output_directory: str,
+) -> None:
+    """Write all N runs worth of data."""
+    for filtered_results in _group_non_aggregate_results(results).values():
+        if not filtered_results:
+            continue
+
+        csv_output_str = _convert_results_to_csv(filtered_results)
+        first_result = filtered_results[0]
+        file_name = (
+            f"device_{first_result.android_device.device_name}_"
+            f"{first_result.workload_used}_"
+            f"{first_result.probe_result_config.system_probe_name}.csv"
+        )
+        make_and_write_file(output_directory, file_name, csv_output_str)
