@@ -32,12 +32,10 @@ import collections
 from copy import deepcopy
 from dataclasses import asdict, dataclass, fields
 
-from adb import adb, set_serial
+from adb import Adb, AdbError
 from runnables.run_system_probe.system_probe_interface import (   # pylint: disable=ungrouped-imports
     SystemProbe, SystemProbeResult, ProbeResultConfig)
 from utils_terminal import TerminalPrintColors
-from utils import run_subprocess_cmd
-# pylint: enable=wrong-import-position
 
 
 # Define headers based on the showmap output format.
@@ -196,14 +194,21 @@ class SystemProbeShowmap(SystemProbe):
 
     def _run_analysis(self, runnable_data: RunnableData) -> ShowmapData | None:
         """Runs and parses the showmap command and returns the results."""
+        serial = runnable_data.android_device_not_null.serial
+        adb = Adb(serial)
+
         # Showmap requires adb to be running as root.
-        set_serial(runnable_data)
-        while not adb.set_adb_as_root(runnable_data, suppress_stdout=True):
-            set_serial(runnable_data)
+        while True:
+            try:
+                adb.root()
+                break
+            except AdbError as e:
+                print(f"Error setting root: {e}")
+                input("Check device and press Enter to retry...")
 
         raw_showmap_output = self._execute_showmap(
+            adb,
             self._showmap_config.pids[0],
-            runnable_data.android_device_not_null.serial,
         )
         if raw_showmap_output:
             showmap_data_dict = self._parse_showmap_output(raw_showmap_output)
@@ -226,17 +231,11 @@ class SystemProbeShowmap(SystemProbe):
         """Whether this system probe requires a PID to run properly."""
         return True
 
-    def _execute_showmap(self, pid: int, device_serial: str) -> str | None:
-        return run_subprocess_cmd(
-          [
-              adb.get_adb_path(),
-              "-s",
-              device_serial,
-              "shell",
-              "showmap",
-              str(pid),
-          ]
-        ).stdout
+    def _execute_showmap(self, adb: Adb, pid: int) -> str | None:
+        try:
+            return adb.adb_command(["shell", "showmap", str(pid)]).stdout
+        except AdbError:
+            return None
 
     # pylint: disable=too-many-locals
     def _parse_showmap_output(self, output_str: str) -> Dict[str, Any]:

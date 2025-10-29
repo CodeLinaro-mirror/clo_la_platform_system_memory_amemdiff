@@ -13,206 +13,204 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-#
-# pylint: disable=wrong-import-position
-from __future__ import annotations
-from typing import Dict, Any, TYPE_CHECKING
 
-# Type hints are good but cause circular reference errors.
-if TYPE_CHECKING:
-    from runnables.runnable_data import RunnableData
+"""A simplified and cleaner wrapper for ADB commands."""
+from __future__ import annotations
+from typing import Dict, Any, List, Optional
 
 import os
 import subprocess
+import time
 
 from utils_terminal import TerminalPrintColors
-from utils import run_subprocess_cmd
-# pylint: enable=wrong-import-position
+
+
+class AdbError(Exception):
+    """Custom exception for ADB errors."""
 
 
 class Adb:
     """A class to manage adb and fastboot paths and commands."""
 
-    def __init__(self):
+    _adb_path: Optional[str] = None
+    _fastboot_path: Optional[str] = None
+
+    def __init__(self, serial: Optional[str] = None):
         """Initializes the Adb object."""
-        self.adb_path_str = ""
-        self.fastboot_path_str = ""
+        self.serial = serial
+        if Adb._adb_path is None:
+            Adb._adb_path = Adb._find_executable("adb")
+        if Adb._fastboot_path is None:
+            Adb._fastboot_path = Adb._find_executable("fastboot")
 
-    def set_adb_as_root(
-        self,
-        runnable_data: RunnableData,
-        suppress_stdout = True,
-    ) -> bool:
-        """Sets the adb connection to run as root.
-
-        Args:
-            serial: string of the AVD serial to connect
-            to.
-
-        Returns:
-            boolean of True if running successfully as root.
-            False if the root connection was unsuccessful.
-        """
-        serial = runnable_data.android_device_not_null.serial
-        if not suppress_stdout:
-            print("Running `adb root`...")
-
-        # Set ADB connection as root.
-        adb_root = subprocess.run(
-            [self.get_adb_path(), "-s", serial, "root"],
-            encoding="UTF-8",
-            capture_output=True,
-            check=False,
-        )
-        set_serial(runnable_data)
-        if adb_root.returncode:
-            return False
-
-        return (
-            "timeout expired" not in adb_root.stdout
-            # "not found" not in adb_state.stdout and
-            # "device offline" not in adb_state.stdout
-        )
-
-
-    def get_adb_path(self):
-        """Provides the absolute fastboot binary path."""
-        if self.adb_path_str:
-            return self.adb_path_str
-
-        self.adb_path_str = self._get_adb_path()
-        return self.adb_path_str
-
-
-    def _get_adb_path(self) -> str:
-        """Checks if adb is available and prompts for a path if not."""
+    @staticmethod
+    def _run_command(
+        cmd: List[str],
+        *,
+        capture_output: bool = True,
+        check: bool = True,
+        text: bool = True,
+    ) -> subprocess.CompletedProcess:
+        """Runs a command using subprocess."""
         try:
-            subprocess.run(
-                ["which", "adb"], capture_output=True, text=True, check=True)
-            return "adb"
-        except (subprocess.CalledProcessError, FileNotFoundError):
-            username = os.environ.get("USER")
-            standard_path = (
-                f"/usr/local/google/home/{username}/Android/Sdk/platformf-tools"
-                "/adb"
+            return subprocess.run(
+                cmd, capture_output=capture_output, check=check, text=text
             )
+        except FileNotFoundError as e:
+            raise AdbError(f"Command '{cmd[0]}' not found.") from e
+        except subprocess.CalledProcessError as e:
+            stderr = e.stderr.strip() if e.stderr else "No stderr output."
+            raise AdbError(
+                f"Command '{' '.join(cmd)}' failed with exit code "
+                f"{e.returncode}.\n"
+                f"Stderr: {stderr}"
+            ) from e
 
-            if (
-                os.path.isfile(standard_path) and
-                os.access(standard_path, os.X_OK)
-            ):
-                use_standard = input(
-                    f"The 'adb' command was not found in your PATH. However, "
-                    f"it was found at the standard location '{standard_path}'."
-                    "\n\nUse this path? (Y/n): "
-                ).lower()
-                if use_standard in ["y", "yes", ""]:
-                    return standard_path
+    @staticmethod
+    def _find_executable(name: str) -> str:
+        """Checks if an executable is available, prompts for a path if not."""
+        try:
+            Adb._run_command(["which", name])
+            return name
+        except AdbError:
+            # The adb tool is also present in host tools in the Android tree.
+            username = os.environ.get("USER")
+            android_host_out = os.environ.get("ANDROID_HOST_OUT")
+            standard_paths = []
+            if username:
+                standard_paths.append(
+                    f"/usr/local/google/home/{username}/Android/Sdk/"
+                    f"platform-tools/{name}"
+                )
+            if android_host_out:
+                standard_paths.append(f"{android_host_out}/bin/{name}")
+
+            for path in standard_paths:
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    use_standard = input(
+                        f"The '{name}' command was not found in your PATH. "
+                        "However, it was found at the standard location "
+                        f"'{path}'.\n\nUse this path? (Y/n): "
+                    ).lower()
+                    if use_standard in ["y", "yes", ""]:
+                        return path
 
             while True:
-                adb_path = input(
-                    "Please provide the full path to your adb binary: "
-                )
-                if os.path.isfile(adb_path) and os.access(adb_path, os.X_OK):
-                    return adb_path
+                path = input(
+                    f"Please provide the full path to your {name} binary: ")
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    return path
 
                 print(
-                    f"\nERROR: The path '{adb_path}' is not a valid executable "
+                    f"\nERROR: The path '{path}' is not a valid executable "
                     "file. Please try again.\n"
                 )
 
+    def adb_command(
+        self,
+        command: List[str], **kwargs,
+    ) -> subprocess.CompletedProcess:
+        """Runs an adb command for the specified device."""
+        if Adb._adb_path is None:
+            Adb._adb_path = Adb._find_executable("adb")
+        cmd = [Adb._adb_path]
+        if self.serial:
+            cmd.extend(["-s", self.serial])
+        cmd.extend(command)
+        return Adb._run_command(cmd, **kwargs)
 
-    def get_fastboot_path(self):
-        """Provides the absolute fastboot binary path."""
-        if self.fastboot_path_str:
-            return self.fastboot_path_str
+    def fastboot_command(
+        self,
+        command: List[str], **kwargs,
+    ) -> subprocess.CompletedProcess:
+        """Runs a fastboot command."""
+        if Adb._fastboot_path is None:
+            Adb._fastboot_path = Adb._find_executable("fastboot")
+        cmd = [Adb._fastboot_path]
+        cmd.extend(command)
+        return Adb._run_command(cmd, **kwargs)
 
-        self.fastboot_path_str = self._get_fastboot_path()
-        return self.fastboot_path_str
+    def root(self, *, quiet_terminal_output = False) -> None:
+        """Restart adbd with root permissions."""
+        if not self.serial:
+            raise AdbError("Device serial not set to run root command.")
+        if not quiet_terminal_output:
+            print("Attempting to run ADB as root...")
+        result = self.adb_command(["root"], check=False)
+        if result.returncode != 0:
+            raise AdbError(
+                f"Failed to restart in root mode: {result.stderr.strip()}")
+        if "restarting" in result.stdout:
+            print("ADB is running as root.")
+            print("Waiting for device to reconnect...")
+            self.adb_command(["wait-for-device"])
+            print("Device reconnected.")
+        elif "timeout expired" in result.stdout:
+            raise AdbError("`adb root` timed out.")
 
+    def get_state(self) -> str:
+        """Gets the device state."""
+        if not self.serial:
+            raise AdbError("Device serial not set to get device state.")
+        return self.adb_command(["get-state"]).stdout.strip()
 
-    def _get_fastboot_path(self) -> str:
-        """Checks if fastboot is available and prompts for a path if not."""
-        try:
-            subprocess.run(
-                ["which", "fastboot"],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            return "fastboot"
-        except (subprocess.CalledProcessError, FileNotFoundError):
-            username = os.environ.get("USER")
-            standard_path = (
-                f"/usr/local/google/home/{username}/Android/Sdk/platform-tools/"
-                "fastboot"
-            )
+    def wait_for_device_with_serial(self, timeout: int = 300):
+        """Waits for the device with the given serial to be available."""
+        if not self.serial:
+            raise AdbError("Device serial not set.")
 
-            if os.path.isfile(standard_path) and os.access(
-                standard_path, os.X_OK
-            ):
-                use_standard = input(
-                    f"{TerminalPrintColors.BOLD}{TerminalPrintColors.GREEN}"
-                    "The 'fastboot' command was not found in your PATH. "
-                    "However, it was found at the standard location "
-                    f"'{standard_path}'.\n\nUse this path? (Y/n): "
-                    f"{TerminalPrintColors.RESET}"
-                ).lower()
-                if use_standard in ["y", "yes", ""]:
-                    return standard_path
-
-            while True:
-                fastboot_path = input(
-                    "Please provide the full path to your fastboot binary: "
-                )
-                if os.path.isfile(fastboot_path) and os.access(
-                    fastboot_path, os.X_OK
-                ):
-                    return fastboot_path
-
-                print(
-                    f"\nERROR: The path '{fastboot_path}' is not a valid"
-                    " executable file. Please try again.\n"
-                )
-
-adb = Adb()
-
-def _get_android_devices_with_pagesize() -> Dict[str, Any]:
-    """Fetches available android devices and their page sizes."""
-    result = subprocess.run(
-        [adb.get_adb_path(), "devices"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    lines = result.stdout.strip().split('\n')
-    devices = {}
-    for line in lines[1:]:
-        if "device" in line:
-            device_id = line.split('\t')[0]
+        print(f"Waiting for device {self.serial} to be online...")
+        start_time = time.time()
+        while time.time() - start_time < timeout:
             try:
-                pagesize_result = subprocess.run(
-                    [
-                        adb.get_adb_path(),
-                        "-s",
-                        device_id,
-                        "shell",
-                        "getconf",
-                        "PAGESIZE",
-                    ],
-                    capture_output=True, text=True, check=True
-                )
-                pagesize = pagesize_result.stdout.strip()
-                devices[device_id] = {"page_size": pagesize}
-            except (subprocess.CalledProcessError, FileNotFoundError):
-                devices[device_id] = {"page_size": "unknown"}
-    return devices
+                state = self.get_state()
+                if state == 'device':
+                    print(f"Device {self.serial} is online.")
+                    return
+            except AdbError:
+                # Ignore errors while polling
+                pass
+            time.sleep(5)
+        raise AdbError(
+            f"Timeout waiting for device {self.serial} to be online.")
+
+    @staticmethod
+    def list_devices() -> Dict[str, Any]:
+        """Fetches available android devices and their page sizes."""
+        if Adb._adb_path is None:
+            Adb._adb_path = Adb._find_executable("adb")
+        try:
+            result = Adb._run_command([Adb._adb_path, "devices"])
+        except AdbError:
+            return {}
+
+        lines = result.stdout.strip().split("\n")
+        devices = {}
+        for line in lines[1:]:
+            if "device" in line:
+                device_id = line.split('\t')[0]
+                try:
+                    pagesize_result = Adb._run_command(
+                        [
+                            Adb._adb_path,
+                            "-s",
+                            device_id,
+                            "shell",
+                            "getconf",
+                            "PAGESIZE",
+                        ]
+                    )
+                    pagesize = pagesize_result.stdout.strip()
+                    devices[device_id] = {"page_size": pagesize}
+                except AdbError:
+                    devices[device_id] = {"page_size": "unknown"}
+        return devices
 
 
-def prompt_for_serial() -> str:
+def prompt_for_device_serial() -> str:
     """Prompts the user to select a device and returns the serial."""
     while True:
-        serials = _get_android_devices_with_pagesize()
+        serials = Adb.list_devices()
         devices = list(serials.keys())
 
         title = "Select the serial"
@@ -249,43 +247,3 @@ def prompt_for_serial() -> str:
             print("Invalid choice. Please try again.\n")
         except ValueError:
             print("Invalid input. Please enter a number, 'r', or 'q'.\n")
-
-
-def set_serial(runnable_data: RunnableData) -> None:
-    """Sets the serial and ensures continuous connection."""
-    existing_serial = (
-        runnable_data.android_device_not_null.serial)
-    if existing_serial:
-        # Check if the existing device is still online.
-        try:
-            get_state_completed_process = run_subprocess_cmd(
-                [
-                    adb.get_adb_path(),
-                    "-s",
-                    existing_serial,
-                    "get-state",
-                ],
-                ignore_error_and_return=True,
-            )
-            if (
-                not get_state_completed_process.returncode and
-                get_state_completed_process.stdout.strip() == "device"
-            ):
-                # The device is still valid.
-                return
-        except (
-            subprocess.CalledProcessError,
-            subprocess.TimeoutExpired,
-            FileNotFoundError):
-            # The command failed, meaning the device is likely gone.
-            pass
-
-        print(
-            f"\nDevice '{existing_serial}' is offline or disconnected. "
-            "Switching to ADB as root can cause this. Please double-check "
-            "connection, refresh the list, and continue."
-        )
-
-    # If we're here, we need to select a device.
-    runnable_data.android_device.serial = (
-        prompt_for_serial())

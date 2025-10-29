@@ -16,11 +16,10 @@
 #
 
 import time
-
-from typing import List
+from typing import List, Optional
 
 # pylint: disable=line-too-long
-from adb import adb, set_serial
+from adb import Adb, AdbError
 from run_config import RunConfig
 from runnables.apply_device_configs.runnable_apply_device_configs import (
     RunnableApplyDeviceConfigs,
@@ -36,7 +35,6 @@ from runnables.run_system_probe.runnable_run_system_probe import (
 )
 from runnables.run_system_probe.system_probe_interface import SystemProbeResult
 from runnables.run_workload.runnable_run_workload import RunnableRunWorkload
-from utils import run_subprocess_cmd
 from utils_terminal import TerminalPrintColors
 # pylint: enable=line-too-long
 
@@ -56,8 +54,9 @@ class AndroidDevice:
         self._serial = ""
         self._environ_prepared = False
         self.page_size: int = 0
-        self.serial = serial
         self.build_fingerprint = ""
+        self._adb: Optional[Adb] = None
+        self.serial = serial
 
     @property
     def serial(self) -> str:
@@ -68,41 +67,32 @@ class AndroidDevice:
     def serial(self, serial: str):
         self._serial = serial
         if self._serial:
+            self._adb = Adb(self._serial)
             self._set_page_size()
             self._set_build_fingerprint()
 
     def _set_page_size(self) -> None:
-        getconf_pagesize_completed_process = run_subprocess_cmd(
-            [
-                adb.get_adb_path(),
-                "-s",
-                self._serial,
-                "shell",
-                "getconf",
-                "PAGESIZE",
-            ],
-        )
-        if not getconf_pagesize_completed_process.returncode:
-            self.page_size = int(getconf_pagesize_completed_process.stdout)
+        if not self._adb:
+            return
+        try:
+            result = self._adb.adb_command(["shell", "getconf", "PAGESIZE"])
+            self.page_size = int(result.stdout)
+        except (AdbError, ValueError):
+            self.page_size = 0
 
     def _set_build_fingerprint(self) -> None:
-        getprop_build_fingerprint_completed_process = run_subprocess_cmd(
-            [
-                adb.get_adb_path(),
-                "-s",
-                self._serial,
-                "shell",
-                "getprop",
-                "ro.build.fingerprint",
-            ],
-        )
-        if not getprop_build_fingerprint_completed_process.returncode:
-            self.build_fingerprint = (
-                getprop_build_fingerprint_completed_process.stdout.strip())
+        if not self._adb:
+            return
+        try:
+            result = self._adb.adb_command(
+                ["shell", "getprop", "ro.build.fingerprint"])
+            self.build_fingerprint = result.stdout.strip()
+        except AdbError:
+            self.build_fingerprint = ""
 
     def __str__(self) -> str:
         return (
-            f"AndroidDevice(\n"
+            "AndroidDevice(\n"
             f"\tdescription='{self.description}',\n"
             f"\tdevice_name={self.device_name},\n"
             f"\tserial='{self.serial}',\n"
@@ -113,16 +103,10 @@ class AndroidDevice:
 
     def reboot(self) -> None:
         """Reboots the device"""
+        if not self._adb:
+            raise AdbError("Cannot reboot device, ADB not initialized.")
         print("Rebooting device and waiting 5 minutes...")
-        run_subprocess_cmd(
-            [
-                adb.get_adb_path(),
-                "-s",
-                # pylint: disable=no-member
-                self._serial,
-                "reboot",
-            ],
-        )
+        self._adb.adb_command(["reboot"], check=False)
 
     def get_results(self, run_config: RunConfig) -> List[SystemProbeResult]:
         """Runs specified workloads, system probes to generate results."""
@@ -153,14 +137,21 @@ class AndroidDevice:
             self.reboot()
             time.sleep(300)
 
-            # TODO(b/452137794): simplify the use of setting `adb root`.
             # After reboot, adb needs to be set to root again.
-            print("Running adb as root...")
-            set_serial(runnable_data)
-            while not adb.set_adb_as_root(
-                runnable_data, suppress_stdout=True
-            ):
-                set_serial(runnable_data)
+            if not self._adb:
+                self._adb = Adb(self.serial)
+
+            while True:
+                try:
+                    print("Running adb as root after reboot...")
+                    self._adb.root()
+                    break
+                except AdbError as e:
+                    print(f"Failed to set root after reboot: {e}")
+                    input(
+                        "Please check device connection and "
+                        "press Enter to retry..."
+                    )
 
             print(
                 f"  ├─ Reboot run #{reboot_run+1} of "

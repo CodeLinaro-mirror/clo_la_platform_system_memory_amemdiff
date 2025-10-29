@@ -14,7 +14,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-from adb import set_serial
 from runnables.runnable import Runnable
 from runnables.runnable_data import RunnableData
 
@@ -26,8 +25,6 @@ class RunnableApplyDeviceConfigs(Runnable):
         """Apply all specified device configs."""
         for device_config in runnable_data.run_config_not_null.device_configs:
             device_config.apply(runnable_data)
-            # The device address might have changed, so we get it again.
-            set_serial(runnable_data)
 
     # pylint: disable=missing-function-docstring
     def post_process(self, runnable_data: RunnableData):

@@ -16,24 +16,44 @@
 #
 from runnables.runnable import Runnable
 from runnables.runnable_data import RunnableData
-from adb import adb, set_serial
+from adb import Adb, prompt_for_device_serial, AdbError
 
 
 class RunnablePromptDeviceSerial(Runnable):
-    """Runnable to ensure a stable connection with the device.
-
-    Based on the user's provided serial, this runnable
-    ensures that connection is available, established, and
-    continuously connected in root mode. If not in root mode,
-    runs `adb root`. If disconnected, prompts the user to re-
-    connect.
-    """
+    """Runnable to ensure a stable connection with the device."""
 
     def process(self, runnable_data: RunnableData):
         """Ensures adb is continuously connected in root mode."""
-        set_serial(runnable_data)
-        while not adb.set_adb_as_root(runnable_data, suppress_stdout=False):
-            set_serial(runnable_data)
+        serial = runnable_data.android_device_not_null.serial
+        if not serial:
+            serial = prompt_for_device_serial()
+            runnable_data.android_device_not_null.serial = serial
+
+        adb = Adb(serial)
+
+        while True:
+            try:
+                print(f"Checking status of device {serial}...")
+                state = adb.get_state()
+                if state == "device":
+                    print("Device is connected. Attempting to run as root.")
+                    adb.root()
+                    print("Successfully running as root.")
+                    break
+
+                raise AdbError(
+                    f"Device status is '{state}'."
+                )
+            except AdbError as e:
+                print(
+                    "Could not connect to device. Please check the "
+                    f"device connection.\nError: {e}"
+                )
+
+
+            serial = prompt_for_device_serial()
+            runnable_data.android_device_not_null.serial = serial
+            adb.serial = serial
 
     # pylint: disable=missing-function-docstring
     def post_process(self, runnable_data: RunnableData):

@@ -25,8 +25,7 @@ if TYPE_CHECKING:
 import time
 
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils import run_subprocess_cmd
-from adb import adb
+from adb import Adb
 # pylint: enable=wrong-import-position
 
 
@@ -42,11 +41,8 @@ class OpenPlayStoreWorkload(Workload):
 
     def _run_workload(self, runnable_data: RunnableData) -> None:
         """Opens the Google Play Store app."""
-
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            runnable_data.android_device_not_null.serial,
+        adb = Adb(runnable_data.android_device_not_null.serial)
+        adb.adb_command([
             "shell",
             "am",
             "start",
@@ -65,20 +61,6 @@ class OpenPlayStoreWorkload(Workload):
 
         Typically just close the app and return to the home screen.
         """
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            runnable_data.android_device_not_null.serial,
-            "shell",
-            "am",
-            "clear-recent-apps",
-        ])
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            runnable_data.android_device_not_null.serial,
-            "shell",
-            "am",
-            "force-stop",
-            "com.android.vending",
-        ])
+        adb = Adb(runnable_data.android_device_not_null.serial)
+        adb.adb_command(["shell", "am", "clear-recent-apps"])
+        adb.adb_command(["shell", "am", "force-stop", "com.android.vending"])
