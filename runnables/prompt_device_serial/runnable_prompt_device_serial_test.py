@@ -15,8 +15,8 @@
 # limitations under the License.
 #
 import unittest
-from unittest.mock import MagicMock, patch
-from runnables.prompt_device_serial.runnable_prompt_device_serial import RunnablePromptDeviceSerial
+from unittest.mock import patch
+from runnables.prompt_device_serial.runnable_prompt_device_serial import process
 from runnables.runnable_data import RunnableData
 from android_device import AndroidDevice
 from adb import AdbError
@@ -30,13 +30,12 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
     )
     def test_process_device_already_connected(self, mock_prompt, mock_adb):
         """Tests that the runnable works when a device is already connected."""
-        runnable = RunnablePromptDeviceSerial()
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(serial="12345")
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.get_state.return_value = "device"
 
-        runnable.process(runnable_data)
+        process(runnable_data)
 
         mock_adb.assert_called_once_with("12345")
         mock_adb_instance.get_state.assert_called_once()
@@ -52,7 +51,6 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
         self, mock_prompt, mock_adb
     ):
         """Test serial prompt when no device is connected."""
-        runnable = RunnablePromptDeviceSerial()
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(serial=None)
         mock_prompt.return_value = "54321"
@@ -60,7 +58,7 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
         mock_adb_instance.get_state.side_effect = ["offline", "device"]
         mock_adb_instance.root.return_value = None
 
-        runnable.process(runnable_data)
+        process(runnable_data)
 
         self.assertEqual(mock_prompt.call_count, 2)
         self.assertEqual(mock_adb.call_count, 1)
@@ -74,7 +72,6 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
     )
     def test_process_adb_error(self, mock_prompt, mock_adb):
         """Tests that the runnable can handle an AdbError."""
-        runnable = RunnablePromptDeviceSerial()
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(serial="12345")
         mock_adb_instance = mock_adb.return_value
@@ -82,7 +79,7 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
             AdbError("some error"), "device"]
         mock_prompt.return_value = "54321"
 
-        runnable.process(runnable_data)
+        process(runnable_data)
 
         mock_adb.assert_called_once_with("12345")
         self.assertEqual(mock_adb_instance.get_state.call_count, 2)

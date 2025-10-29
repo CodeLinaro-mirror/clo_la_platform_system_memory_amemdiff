@@ -14,18 +14,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-from runnables.runnable import Runnable
 from runnables.runnable_data import RunnableData
 
 
-class RunnableApplyDeviceConfigs(Runnable):
+def process(runnable_data: RunnableData):
     """Runnable to enable/disable configs to improve system stability."""
-
-    def process(self, runnable_data: RunnableData):
-        """Apply all specified device configs."""
-        for device_config in runnable_data.run_config_not_null.device_configs:
-            device_config.apply(runnable_data)
-
-    # pylint: disable=missing-function-docstring
-    def post_process(self, runnable_data: RunnableData):
-        pass
+    for device_config in runnable_data.run_config_not_null.device_configs:
+        device_config.apply(runnable_data)

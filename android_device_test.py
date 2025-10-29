@@ -31,24 +31,15 @@ class AndroidDeviceTest(unittest.TestCase):
     # pylint: disable=too-many-positional-arguments
     @patch("time.sleep")
     @patch(
-        "runnables.prompt_device_serial.runnable_prompt_device_serial."
-        "RunnablePromptDeviceSerial.process")
+        "runnables.prompt_device_serial.runnable_prompt_device_serial.process")
     @patch(
-        "runnables.apply_device_configs.runnable_apply_device_configs."
-        "RunnableApplyDeviceConfigs.process")
-    @patch(
-        "runnables.run_workload.runnable_run_workload."
-        "RunnableRunWorkload.process")
-    @patch(
-        "runnables.run_workload.runnable_run_workload."
-        "RunnableRunWorkload.post_process")
-    @patch(
-        "runnables.run_system_probe.runnable_run_system_probe."
-        "RunnableRunSystemProbe.process")
+        "runnables.apply_device_configs.runnable_apply_device_configs.process")
+    @patch("runnables.run_workload.runnable_run_workload.process")
+    @patch("runnables.run_workload.runnable_run_workload.post_process")
+    @patch("runnables.run_system_probe.runnable_run_system_probe.process")
     @patch(
         "runnables.calculate_result_data_across_runs."
-        "runnable_calculate_result_data_across_runs."
-        "RunnableCalculateResultDataAcrossRuns.process")
+        "runnable_calculate_result_data_across_runs.process")
     @patch("android_device.Adb")
     def test_get_results_workflow(
         self,

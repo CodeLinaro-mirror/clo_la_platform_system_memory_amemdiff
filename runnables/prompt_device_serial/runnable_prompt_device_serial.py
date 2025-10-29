@@ -14,47 +14,37 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-from runnables.runnable import Runnable
 from runnables.runnable_data import RunnableData
 from adb import Adb, prompt_for_device_serial, AdbError
 
 
-class RunnablePromptDeviceSerial(Runnable):
+def process(runnable_data: RunnableData):
     """Runnable to ensure a stable connection with the device."""
+    serial = runnable_data.android_device_not_null.serial
+    if not serial:
+        serial = prompt_for_device_serial()
+        runnable_data.android_device_not_null.serial = serial
 
-    def process(self, runnable_data: RunnableData):
-        """Ensures adb is continuously connected in root mode."""
-        serial = runnable_data.android_device_not_null.serial
-        if not serial:
-            serial = prompt_for_device_serial()
-            runnable_data.android_device_not_null.serial = serial
+    adb = Adb(serial)
 
-        adb = Adb(serial)
+    while True:
+        try:
+            print(f"Checking status of device {serial}...")
+            state = adb.get_state()
+            if state == "device":
+                print("Device is connected. Attempting to run as root.")
+                adb.root()
+                print("Successfully running as root.")
+                break
+            raise AdbError(
+                f"Device status is '{state}'."
+            )
+        except AdbError as e:
+            print(
+                "Could not connect to device. Please check the "
+                f"device connection.\nError: {e}"
+            )
 
-        while True:
-            try:
-                print(f"Checking status of device {serial}...")
-                state = adb.get_state()
-                if state == "device":
-                    print("Device is connected. Attempting to run as root.")
-                    adb.root()
-                    print("Successfully running as root.")
-                    break
-
-                raise AdbError(
-                    f"Device status is '{state}'."
-                )
-            except AdbError as e:
-                print(
-                    "Could not connect to device. Please check the "
-                    f"device connection.\nError: {e}"
-                )
-
-
-            serial = prompt_for_device_serial()
-            runnable_data.android_device_not_null.serial = serial
-            adb.serial = serial
-
-    # pylint: disable=missing-function-docstring
-    def post_process(self, runnable_data: RunnableData):
-        pass
+        serial = prompt_for_device_serial()
+        runnable_data.android_device_not_null.serial = serial
+        adb.serial = serial

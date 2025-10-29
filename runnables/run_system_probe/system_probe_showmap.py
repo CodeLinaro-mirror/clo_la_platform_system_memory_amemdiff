@@ -200,7 +200,7 @@ class SystemProbeShowmap(SystemProbe):
         # Showmap requires adb to be running as root.
         while True:
             try:
-                adb.root()
+                adb.root(quiet_terminal_output=True)
                 break
             except AdbError as e:
                 print(f"Error setting root: {e}")

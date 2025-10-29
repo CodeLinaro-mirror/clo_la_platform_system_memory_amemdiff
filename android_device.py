@@ -21,20 +21,14 @@ from typing import List, Optional
 # pylint: disable=line-too-long
 from adb import Adb, AdbError
 from run_config import RunConfig
-from runnables.apply_device_configs.runnable_apply_device_configs import (
-    RunnableApplyDeviceConfigs,
+from runnables.apply_device_configs import runnable_apply_device_configs
+from runnables.calculate_result_data_across_runs import (
+    runnable_calculate_result_data_across_runs,
 )
-from runnables.calculate_result_data_across_runs.runnable_calculate_result_data_across_runs import (
-    RunnableCalculateResultDataAcrossRuns,
-)
-from runnables.prompt_device_serial.runnable_prompt_device_serial import (
-    RunnablePromptDeviceSerial,
-)
-from runnables.run_system_probe.runnable_run_system_probe import (
-    RunnableRunSystemProbe,
-)
+from runnables.prompt_device_serial import runnable_prompt_device_serial
+from runnables.run_system_probe import runnable_run_system_probe
 from runnables.run_system_probe.system_probe_interface import SystemProbeResult
-from runnables.run_workload.runnable_run_workload import RunnableRunWorkload
+from runnables.run_workload import runnable_run_workload
 from utils_terminal import TerminalPrintColors
 # pylint: enable=line-too-long
 
@@ -114,8 +108,8 @@ class AndroidDevice:
         runnable_data = RunnableData()
         runnable_data.android_device = self
         runnable_data.run_config = run_config
-        RunnablePromptDeviceSerial().process(runnable_data)
-        RunnableApplyDeviceConfigs().process(runnable_data)
+        runnable_prompt_device_serial.process(runnable_data)
+        runnable_apply_device_configs.process(runnable_data)
 
         # Circular reference errors caused by pylint's static analyzer.
         # pylint: disable=no-member
@@ -175,17 +169,17 @@ class AndroidDevice:
                     )
 
                     # Run workload.
-                    RunnableRunWorkload().process(runnable_data)
+                    runnable_run_workload.process(runnable_data)
 
                     # Run system probes.
-                    RunnableRunSystemProbe().process(runnable_data)
+                    runnable_run_system_probe.process(runnable_data)
 
                     # Post process (typically just close the app).
-                    RunnableRunWorkload().post_process(runnable_data)
+                    runnable_run_workload.post_process(runnable_data)
 
                 # end for _
             # end for workload
 
-        RunnableCalculateResultDataAcrossRuns().process(runnable_data)
+        runnable_calculate_result_data_across_runs.process(runnable_data)
 
         return runnable_data.results_all
