@@ -38,12 +38,10 @@ class AndroidDevice:
 
     def __init__(
         self,
-        description: str = "",
         device_name: str = "",
         serial: str = "",
     ) -> None:
         """Initializes the AndroidDevice object."""
-        self.description = description
         self.device_name = device_name
         self._serial = ""
         self._environ_prepared = False
@@ -87,7 +85,6 @@ class AndroidDevice:
     def __str__(self) -> str:
         return (
             "AndroidDevice(\n"
-            f"\tdescription='{self.description}',\n"
             f"\tdevice_name={self.device_name},\n"
             f"\tserial='{self.serial}',\n"
             f"\tpage_size={self.page_size}, \n"

@@ -175,10 +175,6 @@ class SystemProbeResult(ABC):
             ),
             data=diff_data,
         )
-        diff_system_probe_result.android_device.description = (
-            f"{self.android_device.device_name} - "
-            f"{target_result.android_device.device_name}"
-        )
         return diff_system_probe_result
 
     @staticmethod
