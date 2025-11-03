@@ -17,10 +17,13 @@
 from runnables.run_system_probe.system_probe_showmap import SystemProbeShowmap
 from runnables.run_system_probe.system_probe_proc_meminfo import (
     SystemProbeProcMeminfo)
+from runnables.run_system_probe.system_probe_procrank import (
+    SystemProbeProcrank)
 
 
 # A dict of all available system probes that can be used.
 AVAILABLE_SYSTEM_PROBES = {
       SystemProbeShowmap.__name__: SystemProbeShowmap,
       SystemProbeProcMeminfo.__name__: SystemProbeProcMeminfo,
+      SystemProbeProcrank.__name__: SystemProbeProcrank,
 }
