@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+#
+# Copyright (C) 2025 The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# pylint: disable=wrong-import-position
+from __future__ import annotations
+from typing import TYPE_CHECKING
+
+# Type hints are good but cause circular reference errors.
+if TYPE_CHECKING:
+    from runnables.runnable_data import RunnableData
+
+import time
+
+from runnables.run_workload.workloads.workload_interface import Workload
+from adb import Adb
+# pylint: enable=wrong-import-position
+
+
+class OpenPhoneWorkload(Workload):
+    """Workload for opening the phone app."""
+
+    def __init__(self) -> None:
+        """Initializes the OpenPhoneWorkload object."""
+        super().__init__(
+            name="OpenPhoneWorkload",
+            description="Opens the default phone app.",
+        )
+
+    def _run_workload(self, runnable_data: RunnableData) -> None:
+        """Opens the phone app."""
+        adb = Adb(runnable_data.android_device_not_null.serial)
+        adb.adb_command([
+            "shell",
+            "am",
+            "start",
+            "-a",
+            "android.intent.action.DIAL",
+        ])
+        # Wait for the app to open.
+        time.sleep(5)
+
+    def creates_new_process(self) -> bool:
+        """Whether this workload creates a new PID, such as launching an app."""
+        return True
+
+    def stop_and_close_workload(self, runnable_data: RunnableData) -> None:
+        """Stop and close the workload.
+
+        Typically just close the app and return to the home screen.
+        """
+        adb = Adb(runnable_data.android_device_not_null.serial)
+        adb.adb_command(["shell", "am", "clear-recent-apps"])
+        adb.adb_command(
+            ["shell", "am", "force-stop", "com.google.android.dialer"])
