@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+#
+# Copyright (C) 2025 The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+import argparse
+import datetime
+import os
+import time
+
+from typing import List, Dict
+from runnables.run_system_probe.system_probe_interface import SystemProbeResult
+from runnables.apply_device_configs.device_configs import (
+    AVAILABLE_DEVICE_CONFIGS)
+from runnables.run_workload.workloads.available_workloads import (
+    AVAILABLE_WORKLOADS)
+from runnables.run_system_probe.available_system_probes import (
+    AVAILABLE_SYSTEM_PROBES)
+from run_config import get_run_config
+from android_device import AndroidDevice
+from utils_results import write_all_results
+from utils import make_and_write_file
+
+
+def _arg_key_value(devices: str) -> Dict[str, str]:
+    devices_dict = {}
+    for device in devices.split(","):
+        try:
+            key, value = device.split("/")
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(
+                f"Invalid --devices argument: '{device}'. "
+                "Expected format --devices=d1name/d1serial,"
+                f"d2name/d2serial. Error: {e}"
+            ) from e
+        devices_dict[key] = value
+
+    return devices_dict
+
+
+def _get_parsed_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "A simple script to demonstrate argparse. Reads and displays "
+            "lines from a file."
+        ),
+    )
+
+    parser.add_argument(
+        "--skip-device-configs",
+        action="store_true",
+        help=(
+            "Skip applying device configs. Only recommended for active "
+            "development of amemdiff."
+        ),
+    )
+
+    parser.add_argument(
+        "--single-device-mode",
+        action="store_true",
+        help=(
+            "The second device serial will be prompted for, allowing for "
+            "the program to pause before continuing."
+        ),
+    )
+
+    parser.add_argument(
+        "-dc", "--device-configs",
+        type=lambda s: s.split(','),
+        required=False,
+        help=(
+            "Comma separated list of chosen device configs. Uses "
+            "all by default. Available device configs: " +
+            # pylint: disable=consider-iterating-dictionary
+            ", ".join(dc for dc in AVAILABLE_DEVICE_CONFIGS.keys())
+        ),
+    )
+
+    parser.add_argument(
+        "-wl", "--workloads",
+        type=lambda s: s.split(','),
+        required=False,
+        help=(
+            "Comma separated list of chosen workloads. Uses "
+            "SteadyStateWorkload by default. Available workloads: " +
+            # pylint: disable=consider-iterating-dictionary
+            ", ".join(dc for dc in AVAILABLE_WORKLOADS.keys())
+        ),
+    )
+
+    parser.add_argument(
+        "-sp", "--system-probes",
+        type=lambda s: s.split(','),
+        required=False,
+        help=(
+            "Comma separated list of chosen system probes. Uses "
+            "all by default. Available system probes: " +
+            # pylint: disable=consider-iterating-dictionary
+            ", ".join(dc for dc in AVAILABLE_SYSTEM_PROBES.keys())
+        ),
+    )
+
+    parser.add_argument(
+        "-d", "--devices",
+        type=_arg_key_value,
+        required=True,
+        help=(
+            "Comma separated key/value pair of adb devices. The "
+            "key will be used as the device name and the value "
+            "will be used as the ADB socket addresses. E.g., "
+            "`-d=4kb/localhost:12345,16kb/localhost:54321`."
+        ),
+    )
+
+    parser.add_argument(
+        "-nd", "--number-of-devices",
+        type=int,
+        required=False,
+        default=2,
+        help="The number of devices to run analysis across.",
+    )
+
+    parser.add_argument(
+        "-n", "--runs-per-workload",
+        type=int,
+        required=False,
+        default=4,
+        help="N runs for each device for each workload.",
+    )
+
+    parser.add_argument(
+        "-nr", "--num-reboots",
+        type=int,
+        required=False,
+        default=5,
+        help="N reboots per device. Workloads will run after each reboot.",
+    )
+
+    parser.add_argument(
+        "-o", "--output-directory",
+        type=str,
+        required=False,
+        default="data_out",
+        help="The output directory to store results within.",
+    )
+
+    return parser.parse_args()
+
+
+def _print_execution_time(start_time: float) -> None:
+    end_time = time.time()
+    elapsed_time = end_time - start_time
+    if elapsed_time >= 60:
+        minutes = elapsed_time / 60
+        print(f"Done. Total execution time: {minutes:.2f} minutes.")
+    else:
+        print(f"Done. Total execution time: {elapsed_time:.2f} seconds.")
+
+
+def main(args: argparse.Namespace):
+    """Main entrypoint to amemdiff."""
+    start_time = time.time()
+
+    # Fetch the run configuration.
+    run_config = get_run_config(args)
+
+    # Init all Android devices.
+    android_devices = []
+    for device_name, serial in args.devices.items():
+        android_devices.append(
+            AndroidDevice(
+                f"Android device {device_name}",
+                device_name,
+                serial,
+            )
+        )
+
+    if args.single_device_mode and len(android_devices) > 1:
+        android_devices[1].serial = ""
+
+    # Run analysis.
+    all_device_results: List[SystemProbeResult] = []
+    for device in android_devices:
+        all_device_results.extend(device.get_results(run_config))
+
+    output_directory = os.path.join(
+        args.output_directory,
+        datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    )
+
+    # Write individual results.
+    print("Writing result files...")
+    make_and_write_file(
+        output_directory,
+        "run_config.txt",
+        str(run_config),
+    )
+    write_all_results(all_device_results, output_directory)
+
+    _print_execution_time(start_time)
+
+
+if __name__ == "__main__":
+    parsed_args = _get_parsed_args()
+    main(parsed_args)

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+#
+# Copyright (C) 2025 The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+from runnables.runnable import Runnable
+from runnables.runnable_data import RunnableData
+from adb import adb, set_serial
+
+
+class RunnablePromptDeviceSerial(Runnable):
+    """Runnable to ensure a stable connection with the device.
+
+    Based on the user's provided serial, this runnable
+    ensures that connection is available, established, and
+    continuously connected in root mode. If not in root mode,
+    runs `adb root`. If disconnected, prompts the user to re-
+    connect.
+    """
+
+    def process(self, runnable_data: RunnableData):
+        """Ensures adb is continuously connected in root mode."""
+        set_serial(runnable_data)
+        while not adb.set_adb_as_root(runnable_data, suppress_stdout=False):
+            set_serial(runnable_data)
+
+    # pylint: disable=missing-function-docstring
+    def post_process(self, runnable_data: RunnableData):
+        pass
