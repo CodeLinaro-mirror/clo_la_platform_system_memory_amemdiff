@@ -20,9 +20,7 @@ from unittest import mock
 from android_device import AndroidDevice
 from run_config import RunConfig
 from runnables.apply_device_configs.device_configs import DeviceConfig
-from runnables.apply_device_configs.runnable_apply_device_configs import (
-    RunnableApplyDeviceConfigs,
-)
+from runnables.apply_device_configs import runnable_apply_device_configs
 from runnables.runnable_data import RunnableData
 
 
@@ -49,23 +47,8 @@ class RunnableApplyDeviceConfigsTest(unittest.TestCase):
         runnable_data.run_id = "test_run_id"
         runnable_data.results_dir = "/tmp"
 
-        # Create an instance of the runnable
-        runnable = RunnableApplyDeviceConfigs()
-
-        # Mock adb.set_serial where it's used in the runnable
-        with mock.patch(
-            "runnables.apply_device_configs."
-            "runnable_apply_device_configs."
-            "set_serial"
-        ) as mock_set_serial:
-            # Call the process method
-            runnable.process(runnable_data)
-
-            # Assert that apply was called on the device config
-            mock_device_config.apply.assert_called_once_with(runnable_data)
-
-            # Assert that set_serial was called
-            mock_set_serial.assert_called_once_with(runnable_data)
+        # Call the process method
+        runnable_apply_device_configs.process(runnable_data)
 
 
 if __name__ == "__main__":

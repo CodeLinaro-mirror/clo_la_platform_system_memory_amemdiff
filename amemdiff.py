@@ -180,7 +180,6 @@ def main(args: argparse.Namespace):
     for device_name, serial in args.devices.items():
         android_devices.append(
             AndroidDevice(
-                f"Android device {device_name}",
                 device_name,
                 serial,
             )

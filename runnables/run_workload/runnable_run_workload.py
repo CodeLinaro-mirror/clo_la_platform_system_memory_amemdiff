@@ -15,19 +15,16 @@
 # limitations under the License.
 #
 from time import sleep
-from runnables.runnable import Runnable
 from runnables.runnable_data import RunnableData
 
 
-class RunnableRunWorkload(Runnable):
-    """Runnable to execute workloads on the device."""
+def process(runnable_data: RunnableData):
+    """Sequentially run each workload on the device."""
+    runnable_data.workload_not_null.run_workload(runnable_data)
 
-    def process(self, runnable_data: RunnableData):
-        """Sequentially run each workload on the device."""
-        runnable_data.workload_not_null.run_workload(runnable_data)
 
-    def post_process(self, runnable_data: RunnableData):
-        """Close the workload when done."""
-        runnable_data.workload_not_null.stop_and_close_workload(
-            runnable_data)
-        sleep(0.75)
+def post_process(runnable_data: RunnableData):
+    """Close the workload when done."""
+    runnable_data.workload_not_null.stop_and_close_workload(
+        runnable_data)
+    sleep(0.75)
