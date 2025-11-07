@@ -1,160 +1,129 @@
-#!/usr/bin/env python3
-#
-# Copyright (C) 2025 The Android Open Source Project
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#      http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-#
 import unittest
 from unittest.mock import patch, MagicMock
-from adb import (
-    _get_android_devices_with_pagesize, prompt_for_serial, set_serial, adb)
-from runnables.runnable_data import RunnableData
-from android_device import AndroidDevice
+from adb import Adb, AdbError, prompt_for_device_serial
 
 class AdbTest(unittest.TestCase):
 
     def setUp(self):
-        """Reset the state of the global adb instance before each test."""
-        adb.adb_path_str = ""
-        adb.fastboot_path_str = ""
+        # Reset cached paths before each test
+        # pylint: disable=protected-access
+        Adb._adb_path = None
+        Adb._fastboot_path = None
 
     @patch('subprocess.run')
-    def test_get_adb_path_found_in_path(self, mock_subprocess_run):
-        mock_subprocess_run.return_value = MagicMock(returncode=0)
-
-        path = adb.get_adb_path()
-
+    def test_find_executable_in_path(self, mock_run):
+        mock_run.return_value = MagicMock(returncode=0)
+        # pylint: disable=protected-access
+        path = Adb._find_executable('adb')
         self.assertEqual(path, 'adb')
-        mock_subprocess_run.assert_called_once_with(
-            ['which', 'adb'], capture_output=True, text=True, check=True
-        )
+        mock_run.assert_called_once_with(
+            ['which', 'adb'], capture_output=True, check=True, text=True)
 
-    @patch('subprocess.run', side_effect=FileNotFoundError)
-    @patch('builtins.input', return_value='/custom/path/to/adb')
+    @patch('subprocess.run', side_effect=AdbError)
     @patch('os.path.isfile', return_value=True)
     @patch('os.access', return_value=True)
-    def test_get_adb_path_prompt_for_path(
+    @patch('os.environ.get', return_value="test_user")
+    @patch('builtins.input', return_value='y')
+    def test_find_executable_standard_path(
         self,
+        _mock_input,
+        _mock_environ,
         _mock_access,
         _mock_isfile,
-        _mock_input,
-        _mock_subprocess_run,
+        _mock_run,
     ):
-        path = adb.get_adb_path()
+        # pylint: disable=protected-access
+        path = Adb._find_executable('adb')
+        self.assertIn('/Android/Sdk/platform-tools/adb', path)
 
-        self.assertEqual(path, '/custom/path/to/adb')
-
-    @patch('adb.set_serial')
-    @patch('subprocess.run')
-    def test_set_adb_as_root_success(
-        self,
-        mock_subprocess_run,
-        mock_set_serial,
+    @patch('subprocess.run', side_effect=AdbError)
+    @patch('os.path.isfile', side_effect=[False, True])
+    @patch('os.access', return_value=True)
+    @patch('builtins.input', return_value='y')
+    @patch('os.environ.get')
+    def test_find_executable_android_host_out_path(
+        self, mock_env_get, _mock_input, _mock_access, _mock_isfile, _mock_run
     ):
-        runnable_data = RunnableData()
-        mock_subprocess_run.side_effect = [
-            MagicMock(returncode=0),                # which adb
-            MagicMock(returncode=0, stdout='16384'),# getconf PAGESIZE
-            MagicMock(returncode=0, stdout=''),     # adb root
-            MagicMock(returncode=0, stdout='device')# get-state
-        ]
-        runnable_data.android_device = AndroidDevice(serial='test_serial')
+        def env_get(key):
+            if key == 'ANDROID_HOST_OUT':
+                return '/fake/android/out'
+            if key == 'USER':
+                return 'testuser'
+            return None
+        mock_env_get.side_effect = env_get
+        # pylint: disable=protected-access
+        path = Adb._find_executable('adb')
+        self.assertEqual(path, '/fake/android/out/bin/adb')
 
-        result = adb.set_adb_as_root(runnable_data)
-
-        self.assertTrue(result)
-        mock_set_serial.assert_called_once_with(runnable_data)
-
-    @patch('subprocess.run')
-    def test_get_android_devices_with_pagesize(self, mock_subprocess_run):
-        mock_subprocess_run.side_effect = [
-            MagicMock(returncode=0), # which adb
-            MagicMock(
-                returncode=0,
-                stdout='List of devices attached\n'
-                       'emulator-5554\tdevice\n'
-                       'emulator-5556\tdevice\n'
-            ),
-            MagicMock(returncode=0, stdout='4096\n'),
-            MagicMock(returncode=0, stdout='16384\n')
-        ]
-
-        devices = _get_android_devices_with_pagesize()
-
-        expected_devices = {
-            'emulator-5554': {'page_size': '4096'},
-            'emulator-5556': {'page_size': '16384'}
-        }
-        self.assertEqual(devices, expected_devices)
+    @patch('subprocess.run', side_effect=AdbError)
+    @patch('os.path.isfile', side_effect=[False, True, True])
+    @patch('os.access', return_value=True)
+    @patch('builtins.input', return_value='/custom/path/adb')
+    def test_find_executable_prompt_path(
+        self, _mock_input, _mock_access, _mock_isfile, _mock_run):
+        # pylint: disable=protected-access
+        path = Adb._find_executable('adb')
+        self.assertEqual(path, '/custom/path/adb')
 
     @patch(
-        'adb._get_android_devices_with_pagesize',
-        return_value={'emulator-5554': {'page_size': '4096'}}
+        'adb.Adb._find_executable',
+        side_effect=['/fake/adb', '/fake/fastboot'],
+    )
+    def test_adb_instantiation(self, _mock_find_executable):
+        adb = Adb('test_serial')
+        self.assertEqual(adb.serial, 'test_serial')
+        # pylint: disable=protected-access
+        self.assertEqual(Adb._adb_path, '/fake/adb')
+        self.assertEqual(Adb._fastboot_path, '/fake/fastboot')
+
+    @patch('adb.Adb._find_executable', return_value='adb')
+    @patch('subprocess.run')
+    def test_adb_command(self, mock_run, _mock_find):
+        adb = Adb('test_serial')
+        adb.adb_command(['shell', 'ls'])
+        mock_run.assert_called_once_with(
+            ['adb', '-s', 'test_serial', 'shell', 'ls'],
+            capture_output=True, check=True, text=True
+        )
+
+    @patch('adb.Adb._find_executable', return_value='adb')
+    @patch('subprocess.run')
+    def test_root_already_root(self, mock_run, _mock_find):
+        adb = Adb('test_serial')
+        mock_run.return_value = MagicMock(
+            returncode=0, stdout='adbd is already running as root')
+        adb.root()
+        self.assertEqual(mock_run.call_count, 1)
+        mock_run.assert_called_once_with(
+            ['adb', '-s', 'test_serial', 'root'],
+            capture_output=True, check=False, text=True
+        )
+
+    @patch('adb.Adb._find_executable', return_value='adb')
+    @patch('subprocess.run')
+    def test_root_restarting(self, mock_run, _mock_find):
+        adb = Adb('test_serial')
+        mock_run.return_value = MagicMock(
+            returncode=0, stdout='restarting adbd as root')
+        adb.root()
+        self.assertEqual(mock_run.call_count, 2)
+        mock_run.assert_any_call(
+            ['adb', '-s', 'test_serial', 'root'],
+            capture_output=True, check=False, text=True
+        )
+        mock_run.assert_any_call(
+            ['adb', '-s', 'test_serial', 'wait-for-device'],
+            capture_output=True, check=True, text=True
+        )
+
+    @patch(
+        'adb.Adb.list_devices',
+        return_value={'emulator-5554': {'page_size': '4096'}},
     )
     @patch('builtins.input', return_value='1')
-    def test_prompt_for_serial(self, _mock_input, _mock_get_devices):
-        serial = prompt_for_serial()
+    def test_prompt_for_serial(self, _mock_input, _mock_list_devices):
+        serial = prompt_for_device_serial()
         self.assertEqual(serial, 'emulator-5554')
-
-    @patch('subprocess.run')
-    def test_set_serial_existing_device_online(self, mock_subprocess_run):
-        runnable_data = RunnableData()
-        mock_subprocess_run.side_effect = [
-            MagicMock(returncode=0),           # which adb
-            MagicMock(
-                returncode=0, stdout='16384'), # getconf PAGESIZE
-            MagicMock(
-                returncode=0,
-                stdout='some.build.12345'),    # getprop ro.build.fingerprint
-            MagicMock(
-                returncode=0, stdout='device') # get-state
-        ]
-        # Calls `which adb` and `getconf PAGESIZE`
-        runnable_data.android_device = AndroidDevice(serial='test_serial')
-
-        # Calls `get-state`
-        set_serial(runnable_data)
-
-        self.assertEqual(runnable_data.android_device.serial, 'test_serial')
-
-    @patch('subprocess.run')
-    @patch('adb.prompt_for_serial', return_value='new_serial')
-    def test_set_serial_existing_device_offline(
-        self,
-        mock_prompt,
-        mock_subprocess_run,
-    ):
-        runnable_data = RunnableData()
-        mock_subprocess_run.side_effect = [
-            MagicMock(returncode=0),            # which adb
-            MagicMock(
-                returncode=0, stdout='16384'),  # getconf PAGESIZE
-            MagicMock(
-                returncode=0,
-                stdout='some.build.12345'),     # getprop ro.build.fingerprint
-            MagicMock(
-                returncode=1,
-                stderr='device not found'),     # get-state fails
-            MagicMock(returncode=0),            # which adb for new serial
-            MagicMock(
-                returncode=0, stdout='4096'),   # getconf PAGESIZE
-        ]
-        runnable_data.android_device = AndroidDevice(serial='test_serial')
-
-        set_serial(runnable_data)
-
-        self.assertEqual(runnable_data.android_device.serial, 'new_serial')
-        mock_prompt.assert_called_once()
 
 if __name__ == '__main__':
     unittest.main()

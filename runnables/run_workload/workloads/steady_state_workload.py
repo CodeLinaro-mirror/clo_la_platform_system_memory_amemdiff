@@ -25,8 +25,7 @@ if TYPE_CHECKING:
 import time
 
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils import run_subprocess_cmd
-from adb import adb
+from adb import Adb
 # pylint: enable=wrong-import-position
 
 
@@ -62,38 +61,8 @@ class SteadyStateWorkload(Workload):
 
     def _ensure_running_apps_are_closed(self, serial: str) -> None:
         """Ensures all running apps are closed."""
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            serial,
-            "shell",
-            "am",
-            "force-stop",
-            "all",
-        ])
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            serial,
-            "shell",
-            "am",
-            "force-stop",
-            "current",
-        ])
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            serial,
-            "shell",
-            "am",
-            "kill",
-            "all",
-        ])
-        _ = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            serial,
-            "shell",
-            "am",
-            "clear-recent-apps",
-        ])
+        adb = Adb(serial)
+        adb.adb_command(["shell", "am", "force-stop", "all"])
+        adb.adb_command(["shell", "am", "force-stop", "current"])
+        adb.adb_command(["shell", "am", "kill", "all"])
+        adb.adb_command(["shell", "am", "clear-recent-apps"])

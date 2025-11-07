@@ -14,46 +14,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# pylint: disable=wrong-import-position
 from __future__ import annotations
-from typing import Any, List, Type, Callable, TYPE_CHECKING
-
-# Type hints are good but cause circular reference errors.
-if TYPE_CHECKING:
-    from runnables.runnable_data import RunnableData
-    from android_device import AndroidDevice
-
 import os
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from adb import adb
+from typing import Any, List, Type, Callable, TYPE_CHECKING
+
+from adb import Adb, AdbError
 from utils_terminal import TerminalPrintColors
-from utils import run_subprocess_cmd
-# pylint: enable=wrong-import-position
+
+if TYPE_CHECKING:
+    from android_device import AndroidDevice
+    from runnables.runnable_data import RunnableData
 
 
 def _get_pids_of_package_name(
+    adb: Adb,
     package_name: str,
-    device_serial: str,
 ) -> List[int]:
     """Gets the PID of a running application package."""
-    # Add a delay to give the app time to start.
-    pid_cmd = [
-        adb.get_adb_path(),
-        "-s",
-        device_serial,
-        "shell",
-        "pidof",
-        package_name,
-    ]
-    completed_process = run_subprocess_cmd(pid_cmd)
-
-    if completed_process.returncode != 0:
+    try:
+        completed_process = adb.adb_command(["shell", "pidof", package_name])
+        return [int(pid.strip()) for pid in completed_process.stdout.split(" ")]
+    except (AdbError, ValueError) as e:
         raise RuntimeError(
-            f"Couldn't find any packages named '{package_name}'.")
-
-    return [int(pid.strip()) for pid in completed_process.stdout.split(" ")]
+            f"Couldn't find any packages named '{package_name}'.") from e
 
 
 @dataclass
@@ -190,10 +175,6 @@ class SystemProbeResult(ABC):
             ),
             data=diff_data,
         )
-        diff_system_probe_result.android_device.description = (
-            f"{self.android_device.device_name} - "
-            f"{target_result.android_device.device_name}"
-        )
         return diff_system_probe_result
 
     @staticmethod
@@ -228,10 +209,10 @@ class DefaultShowmapConfig:
     Specifies the PID to be used when fetching showmap data.
     """
 
-    def __init__(self, runnable_data: RunnableData):
+    def __init__(self, adb: Adb):
         self.pids = _get_pids_of_package_name(
+            adb,
             "system_server",
-            runnable_data.android_device_not_null.serial,
         )
 
 
@@ -292,4 +273,5 @@ class SystemProbe(ABC):
         return result
 
     def _load_default_config(self, runnable_data: RunnableData):
-        self._showmap_config = DefaultShowmapConfig(runnable_data)
+        adb = Adb(runnable_data.android_device_not_null.serial)
+        self._showmap_config = DefaultShowmapConfig(adb)

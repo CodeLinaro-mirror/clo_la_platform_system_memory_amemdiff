@@ -15,26 +15,19 @@
 # limitations under the License.
 #
 
-"""System probe to fetch /proc/meminfo data."""
-
-# pylint: disable=wrong-import-position
 from __future__ import annotations
+import io
+import csv
 from typing import Dict, List, Any, Callable, TYPE_CHECKING
 
-# Type hints are good but cause circular reference errors.
+from adb import Adb, AdbError
+from runnables.run_system_probe.system_probe_interface import (
+    SystemProbe, SystemProbeResult, ProbeResultConfig)
+from utils_terminal import TerminalPrintColors
+
 if TYPE_CHECKING:
     from android_device import AndroidDevice
     from runnables.runnable_data import RunnableData
-
-import io
-import csv
-
-from adb import adb
-from runnables.run_system_probe.system_probe_interface import (  # pylint: disable=ungrouped-imports
-    SystemProbe, SystemProbeResult, ProbeResultConfig)
-from utils import run_subprocess_cmd
-from utils_terminal import TerminalPrintColors
-# pylint: enable=wrong-import-position
 
 
 class ProcMeminfoData(SystemProbeResult):
@@ -126,8 +119,8 @@ class SystemProbeProcMeminfo(SystemProbe):
     def _run_analysis(
         self, runnable_data: RunnableData) -> SystemProbeResult | None:
         """Runs and parses /proc/meminfo and returns the results."""
-        parsed_output = self._execute_and_parse_proc_meminfo(
-            runnable_data.android_device_not_null.serial)
+        adb = Adb(runnable_data.android_device_not_null.serial)
+        parsed_output = self._execute_and_parse_proc_meminfo(adb)
         if not parsed_output:
             print(
                 TerminalPrintColors.RED,
@@ -161,24 +154,16 @@ class SystemProbeProcMeminfo(SystemProbe):
         return meminfo
 
     def _execute_and_parse_proc_meminfo(
-        self, serial: str) -> Dict[str, int] | None:
+        self, adb: Adb) -> Dict[str, int] | None:
         """Executes 'adb shell cat /proc/meminfo' and parses the output.
 
         returns:
             A dictionary of the parsed data if successful, otherwise None.
         """
-        adb_result = run_subprocess_cmd([
-            adb.get_adb_path(),
-            "-s",
-            serial,
-            "shell",
-            "cat",
-            "/proc/meminfo",
-        ])
-
-        if adb_result.returncode != 0 or not adb_result.stdout:
+        try:
+            result = adb.adb_command(["shell", "cat", "/proc/meminfo"])
+            return self._parse_proc_meminfo(result.stdout)
+        except AdbError as e:
             print(f"\n\n========= Issue calling cat /proc/meminfo =========\n\n"
-                    f"stderr: {adb_result.stderr}\n\n")
+                    f"error: {e}\n\n")
             return None
-
-        return self._parse_proc_meminfo(adb_result.stdout)

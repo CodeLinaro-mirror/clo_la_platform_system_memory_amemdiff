@@ -26,9 +26,8 @@ from runnables.run_workload.workloads.steady_state_workload import (
 class RunConfigTest(unittest.TestCase):
     """Unit tests for run_config."""
 
-    @patch('run_config.adb.get_adb_path')
-    def test_get_run_config_defaults(self, mock_get_adb_path):
-        mock_get_adb_path.return_value = '/bin/true'
+    @patch('run_config.Adb')
+    def test_get_run_config_defaults(self, _mock_adb):
         args = argparse.Namespace(
             runs_per_workload=1,
             num_reboots=3,
@@ -62,9 +61,8 @@ class RunConfigTest(unittest.TestCase):
             self.assertIsInstance(config.workloads[0], SteadyStateWorkload)
             self.assertEqual(config.cli_flags, args)
 
-    @patch('run_config.adb.get_adb_path')
-    def test_get_run_config_custom_args(self, mock_get_adb_path):
-        mock_get_adb_path.return_value = '/bin/true'
+    @patch('run_config.Adb')
+    def test_get_run_config_custom_args(self, _mock_adb):
         args = argparse.Namespace(
             runs_per_workload=5,
             num_reboots=3,
@@ -107,9 +105,9 @@ class RunConfigTest(unittest.TestCase):
             self.assertIsInstance(config.workloads[1], MagicMock)
             self.assertEqual(config.cli_flags, args)
 
-    @patch('run_config.adb.get_adb_path')
-    def test_get_run_config_skip_device_configs(self, mock_get_adb_path):
-        mock_get_adb_path.return_value = '/bin/true'
+    @patch('run_config.Adb')
+    def test_get_run_config_skip_device_configs(self, _mock_adb):
+
         args = argparse.Namespace(
             runs_per_workload=1,
             num_reboots=3,

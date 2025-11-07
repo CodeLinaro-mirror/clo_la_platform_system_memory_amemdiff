@@ -19,7 +19,7 @@ import json
 
 from dataclasses import dataclass
 from typing import List
-from adb import adb
+from adb import Adb
 
 from runnables.apply_device_configs.device_configs import (
     AVAILABLE_DEVICE_CONFIGS,
@@ -101,8 +101,7 @@ def _get_chosen_workloads(args: argparse.Namespace) -> List[Workload]:
 
 def get_run_config(args: argparse.Namespace) -> RunConfig:
     """Returns a run config based defaults or overriding args."""
-    # TODO(jordanhuus): if no adb PATH, fail.
-    _ = adb.get_adb_path()
+    _ = Adb()
 
     # Device configs.
     device_config_classes = _get_chosen_device_configs(args)
