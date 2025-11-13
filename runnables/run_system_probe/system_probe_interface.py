@@ -89,16 +89,6 @@ class SystemProbeResult(ABC):
         ) as f:
             f.write(self.get_csv_data())
 
-        with open(
-            os.path.join(
-                directory,
-                f"device_{self.android_device.device_name}_details.txt",
-            ),
-            "w",
-            encoding="UTF-8",
-        ) as f:
-            f.write(str(self))
-
     def compare_against(
         self,
         target_result: SystemProbeResult,
