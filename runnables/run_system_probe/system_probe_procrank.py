@@ -120,7 +120,15 @@ class ProcrankData(SystemProbeResult):
 
 # pylint: disable=too-few-public-methods
 class SystemProbeProcrank(SystemProbe):
-    """System probe for the procrank command."""
+    """System probe to fetch memory details using procrank.
+
+    Command used to fetch memory details:
+    `procrank`
+
+    This system probe is able to run the procrank command,
+    parse its output, and place procrank data into the
+    ProcrankData dataclass.
+    """
 
     def __init__(self) -> None:
         """Initializes the SystemProbeProcrank object."""
@@ -146,6 +154,10 @@ class SystemProbeProcrank(SystemProbe):
             android_device=runnable_data.android_device_not_null,
             probe_result_config=ProbeResultConfig(
                 system_probe_name=self.name,
+                workload_used=(
+                    runnable_data.workload.name
+                    if runnable_data.workload else None
+                ),
             ),
             data=parsed_output,
         )

@@ -183,7 +183,15 @@ class ShowmapData(SystemProbeResult):
 
 # pylint: disable=too-few-public-methods
 class SystemProbeShowmap(SystemProbe):
-    """System probe for the showmap command."""
+    """System probe to fetch memory details using showmap.
+
+    Command used to fetch memory details:
+    `showmap <PID>`
+
+    This system probe is able to run the showmap command,
+    parse its output, and place showmap data into the
+    ShowmapData dataclass.
+    """
 
     def __init__(self) -> None:
         """Initializes the SystemProbeShowmap object."""
