@@ -76,12 +76,11 @@ class SystemProbeResult(ABC):
         if not os.path.isdir(directory):
             os.mkdir(directory)
 
-        file_name = (
-            "device_"
-            f"{self.android_device.device_name}_"
-            f"{self.probe_result_config.workload_used}_"
-            f"{self.probe_result_config.system_probe_name}.csv"
-        )
+        file_name_parts = ["device", self.android_device.device_name]
+        if self.probe_result_config.workload_used:
+            file_name_parts.append(self.probe_result_config.workload_used)
+        file_name_parts.append(self.probe_result_config.system_probe_name)
+        file_name = "_".join(file_name_parts) + ".csv"
         with open(
             os.path.join(directory, file_name),
             "w",
@@ -228,7 +227,7 @@ class SystemProbe(ABC):
         if system_probe_result:
             system_probe_result.android_device = (
                 runnable_data.android_device_not_null)
-            system_probe_result.workload_used = (
+            system_probe_result.probe_result_config.workload_used = (
                 runnable_data.workload_not_null.name)
             return system_probe_result
 

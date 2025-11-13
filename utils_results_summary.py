@@ -17,29 +17,26 @@
 from typing import Any, Dict, List
 from collections import defaultdict
 
-from runnables.run_system_probe.system_probe_interface import (
-    SystemProbeResult,
-)
+from runnables.run_system_probe.system_probe_interface import SystemProbeResult
 from utils import make_and_write_file
+from utils_compute_aggregate_data import aggregate_dictionary_values
 
 
-OUTPUT_PROCESSES_TO_DISPLAY = 7
-OUTPUT_MAX_PROCESS_NAME_LENGTH = 30
-OUTPUT_NAME_WIDTH = 40
-OUTPUT_VALUE_WIDTH = 15
-OUTPUT_PERCENTAGE_WIDTH = 8
+PROCESSES_TO_DISPLAY = 7
 
 
-def _get_device_aggregates(
+def get_device_aggregates(
     results: List[SystemProbeResult],
-) -> Dict[int, Any]:
+) -> Dict[int, Dict[str, SystemProbeResult]]:
     """Restructures result data into a per-device, per-system-probe dict."""
     device_aggregates_dict = defaultdict(dict)
     for result in results:
         if not result.probe_result_config.is_aggregate:
             continue
         device_name = result.android_device.device_name
-        device_aggregates_dict[device_name][type(result)] = result
+        device_aggregates_dict[
+            device_name
+        ][result.__class__.__name__] = result
     return device_aggregates_dict
 
 
@@ -48,20 +45,15 @@ def _format_line(level, name, value, total_value, *concat_strs):
     indent = "    " * level
     percentage_str = ""
     if total_value and value is not None:
-        percentage = round((value / total_value) * 100)
-        percentage_str = f"({percentage: >2}%)"
+        percentage = (value / total_value) * 100
+        percentage_str = f"({round(percentage): >2}%)"
 
     value_str = ""
     if value is not None:
         value_str = f"{int(value):,} KB"
 
-    if len(name) > OUTPUT_MAX_PROCESS_NAME_LENGTH:
-        name = f"{name[:OUTPUT_MAX_PROCESS_NAME_LENGTH]}..."
-    line = (
-        f"{indent}{name:<{OUTPUT_NAME_WIDTH}} "
-        f"{value_str:>{OUTPUT_VALUE_WIDTH}} "
-        f"{percentage_str:>{OUTPUT_PERCENTAGE_WIDTH}}"
-    )
+    name = f"{name[:28]}..." if len(name) > 28 else name
+    line = f"{indent}{name:<40} {value_str:>15} {percentage_str:>8}"
     for concat in concat_strs:
         line += f" {concat}"
     return line.rstrip() + "\n"
@@ -87,24 +79,6 @@ def _format_summary_tree(node: Dict[str, Any], level: int) -> str:
     return summary_str
 
 
-def _get_required_probe_results(
-    probes: Dict[str, SystemProbeResult]
-) -> tuple[Any, Any, Any]:
-    """Extracts procrank, dumpsys, and meminfo results from probes."""
-    procrank_result = None
-    dumpsys_result = None
-    meminfo_result = None
-    for probe_result in probes.values():
-        name = probe_result.probe_result_config.system_probe_name
-        if name == "SystemProbeProcrank_mean":
-            procrank_result = probe_result
-        elif name == "SystemProbeDumpsysMeminfo_mean":
-            dumpsys_result = probe_result
-        elif name == "SystemProbeProcMeminfo_mean":
-            meminfo_result = probe_result
-    return procrank_result, dumpsys_result, meminfo_result
-
-
 def _build_userspace_summary_tree(
     procrank_result: SystemProbeResult,
     dumpsys_result: SystemProbeResult,
@@ -112,24 +86,28 @@ def _build_userspace_summary_tree(
 ) -> List[Dict[str, Any]]:
     """Builds the userspace portion of the memory summary tree."""
     userspace_children = []
-    for index, (proc_name, procrank_entry) in enumerate(
-        procrank_result.data.items()
-    ):
-        if index >= OUTPUT_PROCESSES_TO_DISPLAY:
+    # Lambda function tweaked slightly so the unit test is deterministic.
+    sorted_procrank = sorted(
+        procrank_result.items(),
+        key=lambda item: (item[1]["pss"], item[0]),
+        reverse=True,
+    )
+    for index, (proc_name, procrank_entry) in enumerate(sorted_procrank):
+        if index > PROCESSES_TO_DISPLAY:
             break
 
-        if proc_name not in dumpsys_result.data:
+        if proc_name not in dumpsys_result:
             proc_node = {
                 "name": proc_name,
-                "value": procrank_entry.pss,
+                "value": procrank_entry['pss'],
                 "total_value": mem_total,
             }
             userspace_children.append(proc_node)
             continue
 
-        private_clean = dumpsys_result.data[proc_name]["TOTAL"].private_clean
-        private_dirty = dumpsys_result.data[proc_name]["TOTAL"].private_dirty
-        pss_total = dumpsys_result.data[proc_name]["TOTAL"].pss_total
+        private_clean = dumpsys_result[proc_name]["TOTAL"]['private_clean']
+        private_dirty = dumpsys_result[proc_name]["TOTAL"]['private_dirty']
+        pss_total = dumpsys_result[proc_name]["TOTAL"]['pss_total']
         shared = pss_total - (private_clean + private_dirty)
 
         proc_node = {
@@ -139,9 +117,9 @@ def _build_userspace_summary_tree(
             "children": [
                 {"name": "shared", "value": shared, "total_value": pss_total},
                 {"name": "private_clean", "value": private_clean,
-                 "total_value": procrank_entry.pss},
+                 "total_value": procrank_entry['pss']},
                 {"name": "private_dirty", "value": private_dirty,
-                 "total_value": procrank_entry.pss},
+                 "total_value": procrank_entry['pss']},
             ],
         }
         userspace_children.append(proc_node)
@@ -149,19 +127,16 @@ def _build_userspace_summary_tree(
 
 
 def _build_memory_summary_tree(
-    procrank_result: SystemProbeResult,
-    dumpsys_result: SystemProbeResult,
-    meminfo_result: SystemProbeResult,
+    procrank_result: Dict[str, any],
+    dumpsys_result: Dict[str, any],
+    meminfo_result: Dict[str, any],
 ) -> Dict[str, Any]:
     """Builds the complete memory summary tree."""
-    mem_total = meminfo_result.data.get("MemTotal", 0)
-    if not mem_total:
-        return {}
-
-    mem_free = meminfo_result.data.get("MemFree", 0)
-    mem_available = meminfo_result.data.get("MemAvailable", mem_free)
+    mem_total = meminfo_result['mem_total']
+    mem_free = meminfo_result['mem_free']
+    mem_available = meminfo_result.get('mem_available', mem_free)
     mem_used = mem_total - mem_available
-    userspace_memory = sum(entry.pss for entry in procrank_result.data.values())
+    userspace_memory = sum(entry['pss'] for entry in procrank_result.values())
     kernel_and_system = mem_used - userspace_memory
 
     userspace_children = _build_userspace_summary_tree(
@@ -173,20 +148,43 @@ def _build_memory_summary_tree(
             {"name": "MemFree", "value": mem_free, "total_value": mem_total},
             {"name": "MemAvailable", "value": mem_available,
              "total_value": mem_total},
-            {
-                "name": "MemUsed", "value": mem_used, "total_value": mem_total,
-                "children": [
-                    {"name": "Kernel and System", "value": kernel_and_system,
-                     "total_value": mem_used},
-                    {
-                        "name": "Userspace", "value": userspace_memory,
-                        "total_value": mem_used,
-                        "children": userspace_children
-                    }
-                ]
-            }
+            {"name": "MemUsed", "value": mem_used, "total_value": mem_total,
+             "children": [
+                 {"name": "Kernel and System", "value": kernel_and_system,
+                  "total_value": mem_used},
+                 {
+                     "name": "Userspace", "value": userspace_memory,
+                     "total_value": mem_used,
+                     "children": userspace_children
+                 }
+             ]
+             }
         ]
     }
+
+
+def _get_memory_increase_percent_string(
+        device_aggregates: Dict[int, SystemProbeResult],
+) -> float:
+    device_one = list(device_aggregates.keys())[0]
+    device_two = list(device_aggregates.keys())[1]
+    d1_meminfo = device_aggregates[device_one]["ProcMeminfoData"].data
+    d2_meminfo = device_aggregates[device_two]["ProcMeminfoData"].data
+    device_1_mem_used = (
+        d1_meminfo['mem_total'] - d1_meminfo['mem_available']
+    )
+    device_2_mem_used = (
+        d2_meminfo['mem_total'] - d2_meminfo['mem_available']
+    )
+    mem_used_diff = device_2_mem_used - device_1_mem_used
+    device_1_mem_total = d1_meminfo['mem_total']
+    mem_used_increase_percentage = mem_used_diff / device_1_mem_total
+    if device_1_mem_total > 0:
+        mem_used_increase_percentage = mem_used_diff / device_1_mem_total
+    return (
+        f"Memory used increase  =  {mem_used_diff:,} / {device_1_mem_total:,}"
+        f"  =  {mem_used_increase_percentage:.2%}"
+    )
 
 
 def write_results_summary(
@@ -194,18 +192,41 @@ def write_results_summary(
         output_directory: str,
 ) -> None:
     """Creates a results_summary.txt file with a system memory overview."""
-    device_aggregates = _get_device_aggregates(results)
+    device_aggregates: Dict[str, Dict[str, SystemProbeResult]] = (
+        get_device_aggregates(results)
+    )
     full_summary_str = ""
 
+    # Memory increase percent.
+    full_summary_str += _get_memory_increase_percent_string(
+        device_aggregates
+    )
+    full_summary_str += "\n\n"
+
+    # Memory breakdown, diff between device 1 and 2.
+    device_name_1, device_name_2 = list(device_aggregates.keys())[:2]
+    aggregate_diff = aggregate_dictionary_values(
+        [
+            {k: v.data for k, v in device_aggregates[device_name_1].items()},
+            {k: v.data for k, v in device_aggregates[device_name_2].items()},
+        ],
+        lambda x : x[1] - x[0],
+    )
+    device_aggregates[f"{device_name_2} - {device_name_1}"] = aggregate_diff
+
+    # Memory breakdown, per-device.
     for device_name, probes in device_aggregates.items():
-        procrank_result, dumpsys_result, meminfo_result = \
-            _get_required_probe_results(probes)
-
-        if not all([procrank_result, dumpsys_result, meminfo_result]):
-            continue
-
+        probes = {
+            k: v if isinstance(v, dict) else v.data
+            for k, v
+            in probes.items()
+        }
         memory_tree = _build_memory_summary_tree(
-            procrank_result, dumpsys_result, meminfo_result)
+            probes["ProcrankData"],
+            probes["DumpsysMeminfoData"],
+            probes["ProcMeminfoData"],
+        )
+
         if not memory_tree:
             continue
 
