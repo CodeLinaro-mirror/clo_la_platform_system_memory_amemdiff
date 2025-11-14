@@ -107,7 +107,15 @@ class ProcMeminfoData(SystemProbeResult):
 
 # pylint: disable=too-few-public-methods
 class SystemProbeProcMeminfo(SystemProbe):
-    """System probe for the /proc/meminfo command."""
+    """System probe to fetch memory details using /proc/meminfo.
+
+    Command used to fetch memory details:
+    `cat /proc/meminfo`
+
+    This system probe is able to read /proc/meminfo data,
+    parse its output, and place meminfo data into the
+    ProcMeminfoData dataclass.
+    """
 
     def __init__(self) -> None:
         """Initializes the SystemProbeProcMeminfo object."""

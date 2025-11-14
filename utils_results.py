@@ -18,6 +18,7 @@ import collections
 import csv
 import io
 import itertools
+import os
 
 from typing import Any, List, Dict
 from runnables.run_system_probe.system_probe_interface import (
@@ -34,6 +35,7 @@ def write_all_results(
     _write_all_n_runs(results, output_directory)
     _write_aggregates(results, output_directory)
     _write_intra_device_aggregate_diffs(results, output_directory)
+    _write_device_details_files(results, output_directory)
 
 
 def _get_device_aggregates(
@@ -140,3 +142,19 @@ def _write_all_n_runs(
             f"{first_result.probe_result_config.system_probe_name}.csv"
         )
         make_and_write_file(output_directory, file_name, csv_output_str)
+
+
+def _write_device_details_files(
+    results: List[SystemProbeResult],
+    output_directory: str,
+) -> None:
+    for device in {result.android_device for result in results}:
+        with open(
+                os.path.join(
+                    output_directory,
+                    f"device_{device.device_name}_details.txt",
+                ),
+                "w",
+                encoding="UTF-8",
+        ) as f:
+            f.write(str(device))
