@@ -14,39 +14,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import collections
 import csv
 import io
 import itertools
 import os
+from typing import Any, Dict, List
+from collections import defaultdict
 
-from typing import Any, List, Dict
 from runnables.run_system_probe.system_probe_interface import (
     SystemProbeResult,
 )
 from utils import make_and_write_file
+from utils_results_summary import write_results_summary
+from utils_results_summary import _get_device_aggregates
+
+
+PROCESSES_TO_DISPLAY = 7
 
 
 def write_all_results(
-    results: List[SystemProbeResult],
-    output_directory: str,
+        results: List[SystemProbeResult],
+        output_directory: str,
 ):
     """Write all results to the output directory."""
     _write_all_n_runs(results, output_directory)
     _write_aggregates(results, output_directory)
     _write_intra_device_aggregate_diffs(results, output_directory)
     _write_device_details_files(results, output_directory)
-
-
-def _get_device_aggregates(
-      results: List[SystemProbeResult],
-) -> Dict[int, Any]:
-    """Restructures result data into a per-device, per-system-probe dict."""
-    device_aggregates_dict = collections.defaultdict(dict)
-    for result in [r for r in results if r.probe_result_config.is_aggregate]:
-        device_name = result.android_device.device_name
-        device_aggregates_dict[device_name][type(result)] = result
-    return device_aggregates_dict
+    write_results_summary(results, output_directory)
 
 
 def _calculate_aggregate_diffs(
@@ -90,7 +85,7 @@ def _group_non_aggregate_results(
     results: List[SystemProbeResult]
 ) -> Dict[tuple, List[SystemProbeResult]]:
     """Groups non-aggregate results by (system_probe_type, device_name)."""
-    grouped_results = collections.defaultdict(list)
+    grouped_results = defaultdict(list)
     for r in results:
         if not r.probe_result_config.is_aggregate:
             key = (type(r), r.android_device.device_name)
@@ -100,7 +95,7 @@ def _group_non_aggregate_results(
 
 def _convert_results_to_csv(filtered_results: List[SystemProbeResult]) -> str:
     """Converts a list of results to a CSV string."""
-    data_by_key = collections.defaultdict(list)
+    data_by_key = defaultdict(list)
     for result in filtered_results:
         for key in result.data.keys():
             data_by_key[key].append(result)
@@ -148,6 +143,7 @@ def _write_device_details_files(
     results: List[SystemProbeResult],
     output_directory: str,
 ) -> None:
+    """Writes a file with details for each device."""
     for device in {result.android_device for result in results}:
         with open(
                 os.path.join(
