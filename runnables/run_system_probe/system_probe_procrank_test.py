@@ -16,9 +16,10 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
+from statistics import mean
 
 from runnables.run_system_probe.system_probe_procrank import (
-    SystemProbeProcrank, ProcrankData, ProcrankEntry)
+    SystemProbeProcrank, ProcrankData)
 from runnables.run_system_probe.system_probe_interface import ProbeResultConfig
 from runnables.runnable_data import RunnableData
 from android_device import AndroidDevice
@@ -39,13 +40,14 @@ class SystemProbeProcrankTest(unittest.TestCase):
         parsed_data = probe._parse_procrank(procrank_output)
 
         self.assertEqual(len(parsed_data), 3)
-        self.assertEqual(parsed_data['system_server'].pid, 1234)
-        self.assertEqual(parsed_data['system_server'].cmdline, "system_server")
-        self.assertEqual(parsed_data['system_server'].vss, 23606448)
-        self.assertEqual(parsed_data['procrank'].pid, 4321)
-        self.assertEqual(parsed_data['procrank'].cmdline, "procrank")
-        self.assertEqual(parsed_data['another_service'].pid, 111)
-        self.assertEqual(parsed_data['another_service'].cmdline,
+        self.assertEqual(parsed_data['system_server']['pid'], 1234)
+        self.assertEqual(
+            parsed_data['system_server']['cmdline'], "system_server")
+        self.assertEqual(parsed_data['system_server']['vss'], 23606448)
+        self.assertEqual(parsed_data['procrank']['pid'], 4321)
+        self.assertEqual(parsed_data['procrank']['cmdline'], "procrank")
+        self.assertEqual(parsed_data['another_service']['pid'], 111)
+        self.assertEqual(parsed_data['another_service']['cmdline'],
                          "another_service")
 
     @patch('adb.Adb.adb_command')
@@ -62,7 +64,7 @@ class SystemProbeProcrankTest(unittest.TestCase):
 
         self.assertIsInstance(result, ProcrankData)
         self.assertEqual(len(result.data), 1)
-        self.assertEqual(result.data['system_server'].pid, 1234)
+        self.assertEqual(result.data['system_server']['pid'], 1234)
 
     def test_aggregate_across_all_results(self):
         device = AndroidDevice("test_serial", "test_device")
@@ -70,31 +72,44 @@ class SystemProbeProcrankTest(unittest.TestCase):
                                    workload_used="test_workload")
 
         data1 = ProcrankData(device, config, data={
-            'system_server': ProcrankEntry(
-                1, 100, 10, 1, 1, 0, 0, 0, 0, 'system_server'),
-            'procrank': ProcrankEntry(2, 200, 20, 2, 2, 0, 0, 0, 0, 'procrank'),
+            'system_server': {
+                'pid': 1, 'vss': 100, 'rss': 10, 'pss': 1, 'uss': 1,
+                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
+                'cmdline': 'system_server',
+            },
+            'procrank': {
+                'pid': 2, 'vss': 200, 'rss': 20, 'pss': 2, 'uss': 2,
+                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
+                'cmdline': 'procrank',
+            },
         })
         data2 = ProcrankData(device, config, data={
-            'system_server': ProcrankEntry(
-                3, 150, 15, 5, 5, 0, 0, 0, 0, 'system_server'),
-            'another_service': ProcrankEntry(
-                4, 300, 30, 3, 3, 0, 0, 0, 0, 'another_service'),
+            'system_server': {
+                'pid': 3, 'vss': 150, 'rss': 15, 'pss': 5, 'uss': 5,
+                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
+                'cmdline': 'system_server',
+            },
+            'another_service': {
+                'pid': 4, 'vss': 300, 'rss': 30, 'pss': 3, 'uss': 3,
+                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
+                'cmdline': 'another_service',
+            },
         })
 
         aggregated_result = ProcrankData.aggregate_across_all_results(
-            [data1, data2], sum, 'sum')
+            [data1, data2], mean, 'mean')
         aggregated_data = aggregated_result.data
 
         self.assertEqual(len(aggregated_data), 3)
-        self.assertEqual(aggregated_data['another_service'].cmdline,
+        self.assertEqual(aggregated_data['another_service']['cmdline'],
                          'another_service')
-        self.assertEqual(aggregated_data['another_service'].vss, 300)
-        self.assertEqual(aggregated_data['procrank'].cmdline, 'procrank')
-        self.assertEqual(aggregated_data['procrank'].vss, 200)
-        self.assertEqual(aggregated_data['system_server'].cmdline,
+        self.assertEqual(aggregated_data['another_service']['vss'], 300)
+        self.assertEqual(aggregated_data['procrank']['cmdline'], 'procrank')
+        self.assertEqual(aggregated_data['procrank']['vss'], 200)
+        self.assertEqual(aggregated_data['system_server']['cmdline'],
                          'system_server')
-        self.assertEqual(aggregated_data['system_server'].vss, 250)
-        self.assertEqual(aggregated_data['system_server'].rss, 25)
+        self.assertEqual(aggregated_data['system_server']['vss'], 125)
+        self.assertEqual(aggregated_data['system_server']['rss'], 12)
 
 
 if __name__ == '__main__':

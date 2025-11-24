@@ -15,116 +15,66 @@
 # limitations under the License.
 #
 from copy import deepcopy
-from dataclasses import is_dataclass, fields
 from typing import Any, Dict, List, Callable
-
-
-def aggregate_dataclass_values(
-        dataclasses: List[Any],
-        aggregate_function,
-        dataclass_type,
-):
-    """Aggregate values across dataclasses."""
-    if sum(1 if not is_dataclass(d) else 0 for d in dataclasses) > 0:
-        raise TypeError("")
-    if not dataclasses:
-        return {}
-
-    numeric_fields = []
-    for f in fields(dataclasses[0]):
-        if f.type in ("int", "float", int, float):
-            numeric_fields.append(f.name)
-
-    result = {
-        field: aggregate_function(
-            [getattr(obj, field) for obj in dataclasses]
-        )
-        for field in numeric_fields
-    }
-    return dataclass_type(**result)
 
 
 def aggregate_dictionary_values(
         dictionaries: List[Dict[Any, Any]],
-        aggregate_function: Callable[[List[int]], int],
-        dataclass_type,
+        aggregate_function: Callable[[List[Any]], Any],
 ):
-    """Recursively flatten and compute dictionary values.
+    """Recursively computes aggregated values in a list of dictionaries.
 
-    The below example shows one process, where each process contains
-    its own data. This function is able to aggregate data points
-    across processes by recursively accessing the dictionary's values
-    until a dataclass is found. Therefore in order for aggregation to
-    work, a dataclass must be contained somewhere in the nesting of each
-    dictionary.
+    This function is able to aggregate data points across a list of
+    dictionaries by recursively accessing the dictionary's values
+    until a numeric value is found. It handles missing keys by only
+    aggregating the values that are present.
 
     See the unit test file for more examples.
-
-    Example dictionaries input:
-    [
-        {"proc1": {
-            "mmap1": TestDataclass(field1=10, field2=20),
-            "mmap2": TestDataclass(field1=30, field2=40),
-        }},
-        {"proc1": {
-            "mmap1": TestDataclass(field1=10, field2=20),
-            "mmap2": TestDataclass(field1=30, field2=40),
-        }},
-        {"proc1": {
-            "mmap1": TestDataclass(field1=10, field2=20),
-            "mmap2": TestDataclass(field1=30, field2=40),
-        }}
-    ]
-
-    Example dictionary output (SUM):
-    {"proc1": {
-        "mmap1": TestDataclass(field1=30, field2=60),
-        "mmap2": TestDataclass(field1=90, field2=120),
-    }}
     """
     if not dictionaries:
         return {}
-    if len(dictionaries) < 2:
-        return dictionaries[0]
+    if len(dictionaries) == 1:
+        return deepcopy(dictionaries[0])
 
-    dict1 = deepcopy(dictionaries[0])
-    dict2 = deepcopy(dictionaries[1])
-    aggregate_dict = deepcopy(dict2)
-    for key in dict2.keys():
+    all_keys = set(key for d in dictionaries for key in d.keys())
+    aggregated_dict = {}
 
-        # Keys across dictionaries might not match perfectly.
-        if (
-                len([d for d in dictionaries if key not in d]) > 0
-                or key not in dict1
-                or key not in aggregate_dict
-        ):
+    for key in all_keys:
+        # Collect all values for the current key from all dictionaries.
+        values = [d[key] for d in dictionaries if key in d]
+
+        if not values:
             continue
 
-        # Compute aggregate value.
-        if is_dataclass(dict1[key]) and is_dataclass(dict2[key]):
-            aggregate_dict[key] = aggregate_dataclass_values(
-                [d[key] for d in dictionaries],
-                aggregate_function,
-                dataclass_type,
-            )
+        # If there's only one value for a key, no aggregation is needed.
+        if len(values) == 1:
+            aggregated_dict[key] = deepcopy(values[0])
+            continue
+
+        first_value = values[0]
 
         # Continue recursion.
-        elif not is_dataclass(dict1[key]) and not is_dataclass(dict2[key]):
-            aggregate_dict[key] = aggregate_dictionary_values(
-                [d[key] for d in dictionaries],
-                aggregate_function,
-                dataclass_type,
-            )
+        if isinstance(first_value, dict):
+            # All values for this key must be dicts to be aggregated.
+            if all(isinstance(v, dict) for v in values):
+                aggregated_dict[key] = aggregate_dictionary_values(
+                    values, aggregate_function
+                )
+            else:
+                # Mixed types, take the first value.
+                aggregated_dict[key] = deepcopy(first_value)
 
-        # Dictionaries should flatten simultaneously; if one value is a
-        # dataclass, so should the other.
-        elif (
-                is_dataclass(dict1[key]) and not is_dataclass(dict2[key])
-                or not is_dataclass(dict1[key]) and is_dataclass(dict2[key])
-        ):
-            raise ValueError(
-                "Provided dictionaries are not the same shape; "
-                "cannot compare two dictionaries of different shapes."
-            )
+        # Aggregate numeric primitives.
+        elif isinstance(first_value, (int, float)):
+            # All values for this key must be numeric to be aggregated.
+            if all(isinstance(v, (int, float)) for v in values):
+                aggregated_dict[key] = aggregate_function(values)
+            else:
+                # Mixed types, take the first value.
+                aggregated_dict[key] = deepcopy(first_value)
 
-    return aggregate_dict
+        # Assign non-numeric primitives.
+        else:
+            aggregated_dict[key] = deepcopy(first_value)
+
+    return aggregated_dict

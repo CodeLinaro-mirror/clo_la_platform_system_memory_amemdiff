@@ -47,17 +47,15 @@ class ProcMeminfoData(SystemProbeResult):
         output = io.StringIO()
         writer = csv.DictWriter(output, fieldnames=["name", "value"])
         writer.writeheader()
-        for key, value in self.data.items():
-            writer.writerow({"name": key, "value": value})
+        for name, value in self.data.items():
+            writer.writerow(
+                {"name": name, "value": value})
         return output.getvalue()
-
-    def _get_normalized_key_names(self, data: Dict[str, List[Any]]):
-        return data
 
     @staticmethod
     def aggregate_across_all_results(
         all_results: List[ProcMeminfoData],
-        aggregate_function: Callable[List[Any]],
+        aggregate_function: Callable[[List[Any]], Any],
         aggregate_name: str,
     ) -> SystemProbeResult:
         """Aggregates data across multiple ProcMeminfoData results.
@@ -75,21 +73,25 @@ class ProcMeminfoData(SystemProbeResult):
         probe name to identify the aggregation type (e.g., 'mean', 'diff').
 
         Returns:
-            A new SystemProbeResult (specifically a ProcMeminfoData instance)
-        containing the aggregated data. The new instance will have a modified
-        system probe name that includes the aggregate_name.
+            A new ProcMeminfoData instance containing the aggregate data.
+        The new instance will have a modified system probe name that
+        includes a "_name" suffix.
         """
-        series_list = {}
-        for result in all_results:
-            for key, value in result.data.items():
-                if key not in series_list:
-                    series_list[key] = [value]
-                else:
-                    series_list[key].append(value)
+        aggregated_data = {}
+        if not all_results:
+            return ProcMeminfoData(
+                None,
+                probe_result_config=ProbeResultConfig(
+                    system_probe_name=f"_{aggregate_name}",
+                    is_aggregate=True,
+                ),
+                data={},
+            )
 
-        aggregate_result_data = {}
-        for field_name, values in series_list.items():
-            aggregate_result_data[field_name] = aggregate_function(values)
+        # Assuming all results have the same keys.
+        for key in all_results[0].data.keys():
+            values = [r.data.get(key, 0) for r in all_results]
+            aggregated_data[key] = aggregate_function(values)
 
         return ProcMeminfoData(
             all_results[0].android_device,
@@ -98,10 +100,10 @@ class ProcMeminfoData(SystemProbeResult):
                     f"{all_results[0].probe_result_config.system_probe_name}_"
                     f"{aggregate_name}"
                 ),
-                workload_used=all_results[0].workload_used,
+                workload_used=all_results[0].probe_result_config.workload_used,
                 is_aggregate=True,
             ),
-            data=aggregate_result_data,
+            data=aggregated_data,
         )
 
 
@@ -150,16 +152,24 @@ class SystemProbeProcMeminfo(SystemProbe):
         return False
 
     def _parse_proc_meminfo(self, proc_meminfo_output: str) -> Dict[str, int]:
-        meminfo = {}
+        meminfo_data = {}
+
+        def to_snake_case(s: str) -> str:
+            s = s.replace("(", "_").replace(")", "")
+            return "".join(
+                ["_" + c.lower() if c.isupper() else c for c in s]
+            ).lstrip("_")
+
         for line in proc_meminfo_output.strip().split("\n"):
             parts = line.split(":")
             if len(parts) == 2:
-                key = parts[0].strip()
+                key = to_snake_case(parts[0].strip())
                 value_str = parts[1].strip()
                 value_parts = value_str.split()
                 if len(value_parts) > 0 and value_parts[0].isdigit():
-                    meminfo[key] = int(value_parts[0])
-        return meminfo
+                    meminfo_data[key] = int(value_parts[0])
+
+        return meminfo_data
 
     def _execute_and_parse_proc_meminfo(
         self, adb: Adb) -> Dict[str, int] | None:
