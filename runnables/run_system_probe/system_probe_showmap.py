@@ -30,7 +30,6 @@ import re
 import collections
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass, fields
 
 from adb import Adb, AdbError
 from runnables.run_system_probe.system_probe_interface import (   # pylint: disable=ungrouped-imports
@@ -68,29 +67,6 @@ COLUMN_END_POS = [
 ]
 
 
-# pylint: disable=too-many-instance-attributes,invalid-name
-@dataclass
-class ShowmapRow:
-    """Dataclass for a row in the showmap output."""
-    virtual_size: int = 0
-    RSS: int = 0
-    PSS: int = 0
-    shared_clean: int = 0
-    shared_dirty: int = 0
-    private_clean: int = 0
-    private_dirty: int = 0
-    swap: int = 0
-    swapPSS: int = 0
-    Anon_HugePages: int = 0
-    Shmem_PmdMapped: int = 0
-    File_PmdMapped: int = 0
-    Shared_Hugetlb: int = 0
-    Private_Hugetlb: int = 0
-    Locked: int = 0
-    object_count: int = 0
-    object_name: str = ""
-    # pylint: enable=too-many-instance-attributes,invalid-name
-
 
 class ShowmapData(SystemProbeResult):
     """System probe to fetch /proc/[pid]/showmap data from system_server."""
@@ -101,10 +77,10 @@ class ShowmapData(SystemProbeResult):
         writer = csv.DictWriter(output, fieldnames=HEADERS)
         writer.writeheader()
         for row in list(self.data.values()):
-            writer.writerow(asdict(row))
+            writer.writerow(row)
         return output.getvalue()
 
-    def _get_normalized_key_names(self, data: Dict[str, List[ShowmapRow]]):
+    def _get_normalized_key_names(self, data: Dict[str, Dict[str, Any]]):
         d = deepcopy(data)
 
         intended_key = "[anon:dalvik-main space]"
@@ -149,9 +125,7 @@ class ShowmapData(SystemProbeResult):
         # Collect all values for each field of each object across all results
         for result in all_results:
             for object_name, showmap_row in result.data.items():
-                for field in fields(showmap_row):
-                    field_name = field.name
-                    value = getattr(showmap_row, field_name)
+                for field_name, value in showmap_row.items():
                     if isinstance(value, (int, float)):
                         aggregated_data[object_name][field_name].append(value)
 
@@ -163,7 +137,7 @@ class ShowmapData(SystemProbeResult):
                 for field_name, values in fields_data.items()
             }
             aggregated_fields['object_name'] = object_name
-            final_aggregated_rows[object_name] = ShowmapRow(**aggregated_fields)
+            final_aggregated_rows[object_name] = aggregated_fields
 
         # Create a new ShowmapData instance with the aggregated data.
         first_result = all_results[0]
@@ -174,7 +148,7 @@ class ShowmapData(SystemProbeResult):
                     f"{first_result.probe_result_config.system_probe_name}_"
                     f"{aggregate_name}"
                 ),
-                workload_used=first_result.workload_used,
+                workload_used=first_result.probe_result_config.workload_used,
                 is_aggregate=True,
             ),
             data=final_aggregated_rows,
@@ -253,7 +227,7 @@ class SystemProbeShowmap(SystemProbe):
             output_str (str): The raw text output from the 'showmap' command.
 
         Returns:
-            A dictionary of parsed data rows (ShowmapRow dataclasses) grouped by
+            A dictionary of parsed data rows grouped by
             object name. The totals row is included under the 'TOTAL' key.
         """
         lines = output_str.strip().split('\n')
@@ -282,7 +256,7 @@ class SystemProbeShowmap(SystemProbe):
                         in enumerate(total_values)
                     }
                     total_data['object_name'] = 'TOTAL'
-                    parsed_data['TOTAL'] = ShowmapRow(**total_data)
+                    parsed_data['TOTAL'] = total_data
                 else:
                     print(
                         "Warning: Could not parse TOTAL line due to unexpected "
@@ -307,9 +281,15 @@ class SystemProbeShowmap(SystemProbe):
                     start_pos = end_pos
 
                 # The final column, 'object_name', takes the rest of the line.
-                row_values[HEADERS[-1]] = line[start_pos:].strip()
+                last_column = line[start_pos:].strip()
+                parts = last_column.split(maxsplit=1)
+                if len(parts) == 2 and parts[0].isdigit():
+                    row_values[HEADERS[-2]] = int(parts[0]) # object_count
+                    row_values[HEADERS[-1]] = parts[1]   # object_name
+                else:
+                    row_values[HEADERS[-1]] = last_column # object_name
 
-                showmap_row = ShowmapRow(**row_values)
-                parsed_data[showmap_row.object_name] = showmap_row
+                showmap_row = row_values
+                parsed_data[showmap_row['object_name']] = showmap_row
 
         return parsed_data

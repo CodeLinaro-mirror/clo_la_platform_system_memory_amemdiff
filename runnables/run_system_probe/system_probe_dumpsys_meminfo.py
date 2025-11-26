@@ -20,7 +20,6 @@ import io
 import csv
 from statistics import mean
 
-from dataclasses import asdict, dataclass, fields
 from typing import Dict, List, Any, Callable, TYPE_CHECKING
 
 from adb import Adb, AdbError
@@ -34,19 +33,6 @@ if TYPE_CHECKING:
     from runnables.runnable_data import RunnableData
 
 
-@dataclass
-class DumpsysMeminfoEntry:
-    """A dataclass to hold a row from the dumpsys meminfo output."""
-    pss_total: int
-    private_dirty: int
-    private_clean: int
-    swap_dirty: int
-    rss_total: int
-    heap_size: int
-    heap_alloc: int
-    heap_free: int
-
-
 class DumpsysMeminfoData(SystemProbeResult):
     """System probe to fetch dumpsys meminfo data."""
 
@@ -56,19 +42,20 @@ class DumpsysMeminfoData(SystemProbeResult):
         if not self.data:
             return ""
 
-        fieldnames = [field.name for field in fields(DumpsysMeminfoEntry)]
-        if "process_name" in fieldnames:
-            fieldnames.remove("process_name")
+        fieldnames = [
+            "pss_total", "private_dirty", "private_clean", "swap_dirty",
+            "rss_total", "heap_size", "heap_alloc", "heap_free"
+        ]
         fieldnames.insert(0, "process_name")
         fieldnames.insert(0, "map_name")
 
         writer = csv.DictWriter(output, fieldnames=fieldnames)
         writer.writeheader()
-        for process_name, dumpsys_data in self.data.items():
-            for dumpsys_map_name, entry in dumpsys_data.items():
-                row = asdict(entry)
+        for process_name, process_entry in self.data.items():
+            for map_name, entry in process_entry.items():
+                row = entry.copy()
                 row["process_name"] = process_name
-                row["map_name"] = dumpsys_map_name
+                row["map_name"] = map_name
                 writer.writerow(row)
         return output.getvalue()
 
@@ -83,7 +70,6 @@ class DumpsysMeminfoData(SystemProbeResult):
         average_results = aggregate_dictionary_values(
             [r.data for r in all_results],
             mean,
-            DumpsysMeminfoEntry,
         )
 
         return DumpsysMeminfoData(
@@ -93,7 +79,7 @@ class DumpsysMeminfoData(SystemProbeResult):
                     f"{all_results[0].probe_result_config.system_probe_name}_"
                     f"{aggregate_name}"
                 ),
-                workload_used=all_results[0].workload_used,
+                workload_used=all_results[0].probe_result_config.workload_used,
                 is_aggregate=True,
             ),
             data=average_results,
@@ -150,7 +136,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             )
             return None
 
-        all_processes_meminfo: Dict[str, DumpsysMeminfoEntry] = {}
+        all_processes_meminfo: Dict[str, Dict[str, int]] = {}
         for line in lines:
             parts = line.split()
             if len(parts) != 2:
@@ -192,10 +178,11 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
 
     # pylint: disable=too-many-locals, too-many-branches
     def _parse_dumpsys_meminfo(
-        self, dumpsys_output: str
-    ) -> Dict[str, DumpsysMeminfoEntry]:
+            self,
+            dumpsys_output: str
+        ) -> Dict[str, Dict[str, int]]:
         """Parses the dumpsys meminfo output for a process."""
-        entries: Dict[str, DumpsysMeminfoEntry] = {}
+        entries: Dict[str, Dict[str, int]] = {}
         lines = dumpsys_output.strip().split("\n")
         in_app_mem_usage = False
 
@@ -249,16 +236,16 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 data_parts_str.append("0")
 
             try:
-                entry = DumpsysMeminfoEntry(
-                    pss_total=int(data_parts_str[0]),
-                    private_dirty=int(data_parts_str[1]),
-                    private_clean=int(data_parts_str[2]),
-                    swap_dirty=int(data_parts_str[3]),
-                    rss_total=int(data_parts_str[4]),
-                    heap_size=int(data_parts_str[5]),
-                    heap_alloc=int(data_parts_str[6]),
-                    heap_free=int(data_parts_str[7]),
-                )
+                entry = {
+                    "pss_total": int(data_parts_str[0]),
+                    "private_dirty": int(data_parts_str[1]),
+                    "private_clean": int(data_parts_str[2]),
+                    "swap_dirty": int(data_parts_str[3]),
+                    "rss_total": int(data_parts_str[4]),
+                    "heap_size": int(data_parts_str[5]),
+                    "heap_alloc": int(data_parts_str[6]),
+                    "heap_free": int(data_parts_str[7]),
+                }
                 entries[category] = entry
             except (ValueError, IndexError):
                 continue
@@ -266,7 +253,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
 
     def _execute_and_parse_dumpsys_meminfo_for_process(
         self, adb: Adb, pid: int, process_name: str
-    ) -> Dict[str, DumpsysMeminfoEntry] | None:
+    ) -> Dict[str, Dict[str, int]] | None:
         """Executes 'adb shell dumpsys meminfo <pid>' and parses the output."""
         try:
             result = adb.adb_command(["shell", "dumpsys", "meminfo", str(pid)])

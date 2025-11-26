@@ -16,29 +16,17 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
-from dataclasses import dataclass
 import tempfile
 import shutil
 
 from android_device import AndroidDevice
 from utils_results_summary import write_results_summary
 from runnables.run_system_probe.system_probe_interface import (
-    ProbeResultConfig, SystemProbeResult)
+    ProbeResultConfig)
+from runnables.run_system_probe.system_probe_procrank import ProcrankData
 from runnables.run_system_probe.system_probe_dumpsys_meminfo import (
-    DumpsysMeminfoEntry)
-from runnables.run_system_probe.system_probe_procrank import ProcrankEntry
-
-
-@dataclass
-class TestDataclass:
-    pss_total: int
-    private_dirty: int
-    private_clean: int
-    swap_dirty: int
-    rss_total: int
-    heap_size: int
-    heap_alloc: int
-    heap_free: int
+    DumpsysMeminfoData)
+from runnables.run_system_probe.system_probe_proc_meminfo import ProcMeminfoData
 
 
 class UtilsResultsSummaryTest(unittest.TestCase):
@@ -49,76 +37,160 @@ class UtilsResultsSummaryTest(unittest.TestCase):
         shutil.rmtree(self.output_dir)
 
     def test_write_results_summary_single_device(self):
-        self.maxDiff = None
-        mock_device = MagicMock(spec=AndroidDevice, device_name="test_device")
-
-        meminfo_result = MagicMock(
-            spec=SystemProbeResult,
+        mock_device = MagicMock(spec=AndroidDevice, device_name="test_device_1")
+        meminfo_result = ProcMeminfoData(
             android_device=mock_device,
-            probe_result_config=MagicMock(
-                spec=ProbeResultConfig,
+            probe_result_config=ProbeResultConfig(
                 system_probe_name="SystemProbeProcMeminfo_mean",
                 is_aggregate=True,
             ),
-            data={"MemTotal": 4000, "MemFree": 1000, "MemAvailable": 1500},
-            name="SystemProbeProcMeminfo",
+            data={
+                'mem_total': 8_000_000, 'mem_free': 1000, 'mem_available': 4000
+            },
         )
 
-        procrank_result = MagicMock(
-            spec=SystemProbeResult,
+        procrank_result = ProcrankData(
             android_device=mock_device,
-            probe_result_config=MagicMock(
-                spec=ProbeResultConfig,
+            probe_result_config=ProbeResultConfig(
                 system_probe_name="SystemProbeProcrank_mean",
                 is_aggregate=True,
             ),
-            name="SystemProbeProcrank",
             data={
-                "proc1": ProcrankEntry(0, 0, 0, 300, 0, 0, 0, 0, 0, "proc1"),
-                "proc2": ProcrankEntry(0, 0, 0, 700, 0, 0, 0, 0, 0, "proc2"),
-                "proc3": ProcrankEntry(0, 0, 0, 100, 0, 0, 0, 0, 0, "proc3"),
-                "proc_missing_from_dumpsys": ProcrankEntry(
-                    0, 0, 0, 30, 0, 0, 0, 0, 0, "proc_missing_from_dumpsys"
-                ),
+                "proc1": {'pss': 300},
+                "proc2": {'pss': 700},
+                "proc3": {'pss': 100},
+                "proc_missing_from_dumpsys": {'pss': 30},
                 (
                     "procs_with_super_long_names_are_concatenated_because_it_"
                     "messes_up_the_output_and_is_unnecessary"
-                ): ProcrankEntry(
-                    0, 0, 0, 10, 0, 0, 0, 0, 0, "proc_missing_from_dumpsys"
-                ),
+                ): {'pss': 10},
             },
         )
 
-        dumpsys_result = MagicMock(
-            spec=SystemProbeResult,
+        dumpsys_result = DumpsysMeminfoData(
             android_device=mock_device,
-            probe_result_config=MagicMock(
-                spec=ProbeResultConfig,
+            probe_result_config=ProbeResultConfig(
                 system_probe_name="SystemProbeDumpsysMeminfo_mean",
                 is_aggregate=True,
             ),
-            name="SystemProbeDumpsysMeminfo",
             data={
                 "proc1": {
-                    ".apk mmap": DumpsysMeminfoEntry(
-                        100, 25, 50, 100, 100, 100, 100, 100),
-                    ".art mmap": DumpsysMeminfoEntry(
-                        200, 50, 100, 200, 200, 200, 200, 200),
-                    "TOTAL": DumpsysMeminfoEntry(
-                        300, 50, 100, 300, 300, 300, 300, 300),
+                    ".apk mmap": {
+                        'pss_total': 100,
+                        'private_dirty': 25,
+                        'private_clean': 50,
+                    },
+                    ".art mmap": {
+                        'pss_total': 200,
+                        'private_dirty': 50,
+                        'private_clean': 100,
+                    },
+                    "TOTAL": {
+                        'pss_total': 300,
+                        'private_dirty': 50,
+                        'private_clean': 100,
+                    },
                 },
                 "proc2": {
-                    ".apk mmap": DumpsysMeminfoEntry(
-                        500, 200, 150, 300, 300, 300, 300, 300),
-                    ".art mmap": DumpsysMeminfoEntry(
-                        400, 100, 150, 400, 400, 400, 400, 400),
-                    "TOTAL": DumpsysMeminfoEntry(
-                        700, 300, 100, 700, 700, 700, 700, 700),
+                    ".apk mmap": {
+                        'pss_total': 500,
+                        'private_dirty': 200,
+                        'private_clean': 150,
+                    },
+                    ".art mmap": {
+                        'pss_total': 400,
+                        'private_dirty': 100,
+                        'private_clean': 150,
+                    },
+                    "TOTAL": {
+                        'pss_total': 700,
+                        'private_dirty': 300,
+                        'private_clean': 100,
+                    },
                 },
             },
         )
 
-        results = [procrank_result, dumpsys_result, meminfo_result]
+        mock_device_2 = MagicMock(
+            spec=AndroidDevice, device_name="test_device_2")
+        meminfo_result_2 = ProcMeminfoData(
+            android_device=mock_device_2,
+            probe_result_config=ProbeResultConfig(
+                system_probe_name="SystemProbeProcMeminfo_mean",
+                is_aggregate=True,
+            ),
+            data={
+                'mem_total': 8_000_000, 'mem_free': 2000, 'mem_available': 5000
+            },
+        )
+        procrank_result_2 = ProcrankData(
+            android_device=mock_device_2,
+            probe_result_config=ProbeResultConfig(
+                system_probe_name="SystemProbeProcrank_mean",
+                is_aggregate=True,
+            ),
+            data={
+                "proc1": {'pss': 350},
+                "proc2": {'pss': 750},
+                "proc3": {'pss': 150},
+                "proc_missing_from_dumpsys": {'pss': 40},
+                (
+                    "procs_with_super_long_names_are_concatenated_because_it_"
+                    "messes_up_the_output_and_is_unnecessary"
+                ): {'pss': 20},
+            },
+        )
+        dumpsys_result_2 = DumpsysMeminfoData(
+            android_device=mock_device_2,
+            probe_result_config=ProbeResultConfig(
+                system_probe_name="SystemProbeDumpsysMeminfo_mean",
+                is_aggregate=True,
+            ),
+            data={
+                "proc1": {
+                    ".apk mmap": {
+                        'pss_total': 120,
+                        'private_dirty': 30,
+                        'private_clean': 60,
+                    },
+                    ".art mmap": {
+                        'pss_total': 230,
+                        'private_dirty': 60,
+                        'private_clean': 110,
+                    },
+                    "TOTAL": {
+                        'pss_total': 350,
+                        'private_dirty': 90,
+                        'private_clean': 170,
+                    },
+                },
+                "proc2": {
+                    ".apk mmap": {
+                        'pss_total': 400,
+                        'private_dirty': 210,
+                        'private_clean': 100,
+                    },
+                    ".art mmap": {
+                        'pss_total': 350,
+                        'private_dirty': 110,
+                        'private_clean': 10,
+                    },
+                    "TOTAL": {
+                        'pss_total': 750,
+                        'private_dirty': 320,
+                        'private_clean': 110,
+                    },
+                },
+            },
+        )
+        results = [
+            procrank_result,
+            dumpsys_result,
+            meminfo_result,
+            procrank_result_2,
+            dumpsys_result_2,
+            meminfo_result_2,
+        ]
 
         with patch(
             "utils_results_summary.make_and_write_file"
@@ -132,29 +204,71 @@ class UtilsResultsSummaryTest(unittest.TestCase):
 
             summary_content = call_args[2]
             expected_content = """\
---- Summary for device: test_device ---
-MemTotal                                        4,000 KB   (100%)
-    MemFree                                         1,000 KB    (25%)
-    MemAvailable                                    1,500 KB    (38%)
-    MemUsed                                         2,500 KB    (62%)
-        Kernel and System                               1,360 KB    (54%)
-        Userspace                                       1,140 KB    (46%)
-            proc1                                             300 KB    ( 8%)
-                shared                                            150 KB    (50%)
-                private_clean                                     100 KB    (33%)
-                private_dirty                                      50 KB    (17%)
-            proc2                                             700 KB    (18%)
+Memory used increase  =  -1,000 / 8,000,000  =  -0.01%
+
+--- Summary for device: test_device_1 ---
+MemTotal                                    8,000,000 KB   (100%)
+    MemFree                                         1,000 KB    ( 0%)
+    MemAvailable                                    4,000 KB    ( 0%)
+    MemUsed                                     7,996,000 KB   (100%)
+        Kernel and System                           7,994,860 KB   (100%)
+        Userspace                                       1,140 KB    ( 0%)
+            proc2                                             700 KB    ( 0%)
                 shared                                            300 KB    (43%)
                 private_clean                                     100 KB    (14%)
                 private_dirty                                     300 KB    (43%)
-            proc3                                             100 KB    ( 2%)
-            proc_missing_from_dumpsys                          30 KB    ( 1%)
-            procs_with_super_long_names_ar...                  10 KB    ( 0%)
+            proc1                                             300 KB    ( 0%)
+                shared                                            150 KB    (50%)
+                private_clean                                     100 KB    (33%)
+                private_dirty                                      50 KB    (17%)
+            proc3                                             100 KB    ( 0%)
+            proc_missing_from_dumpsys                          30 KB    ( 0%)
+            procs_with_super_long_names_...                    10 KB    ( 0%)
+
+
+--- Summary for device: test_device_2 ---
+MemTotal                                    8,000,000 KB   (100%)
+    MemFree                                         2,000 KB    ( 0%)
+    MemAvailable                                    5,000 KB    ( 0%)
+    MemUsed                                     7,995,000 KB   (100%)
+        Kernel and System                           7,993,690 KB   (100%)
+        Userspace                                       1,310 KB    ( 0%)
+            proc2                                             750 KB    ( 0%)
+                shared                                            320 KB    (43%)
+                private_clean                                     110 KB    (15%)
+                private_dirty                                     320 KB    (43%)
+            proc1                                             350 KB    ( 0%)
+                shared                                             90 KB    (26%)
+                private_clean                                     170 KB    (49%)
+                private_dirty                                      90 KB    (26%)
+            proc3                                             150 KB    ( 0%)
+            proc_missing_from_dumpsys                          40 KB    ( 0%)
+            procs_with_super_long_names_...                    20 KB    ( 0%)
+
+
+--- Summary for device: test_device_2 - test_device_1 ---
+MemTotal                                            0 KB
+    MemFree                                         1,000 KB
+    MemAvailable                                    1,000 KB
+    MemUsed                                        -1,000 KB
+        Kernel and System                              -1,170 KB   (117%)
+        Userspace                                         170 KB   (-17%)
+            proc3                                              50 KB
+            proc2                                              50 KB
+                shared                                             20 KB    (40%)
+                private_clean                                      10 KB    (20%)
+                private_dirty                                      20 KB    (40%)
+            proc1                                              50 KB
+                shared                                            -60 KB  (-120%)
+                private_clean                                      70 KB   (140%)
+                private_dirty                                      40 KB    (80%)
+            procs_with_super_long_names_...                    10 KB
+            proc_missing_from_dumpsys                          10 KB
 
 
 """
+            self.assertEqual(expected_content, summary_content)
 
-            self.assertEqual(summary_content, expected_content)
 
 
 if __name__ == "__main__":

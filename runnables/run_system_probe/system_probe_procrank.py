@@ -18,7 +18,6 @@
 from __future__ import annotations
 import io
 import csv
-from dataclasses import dataclass, fields
 from typing import Dict, List, Any, Callable, TYPE_CHECKING
 
 from adb import Adb, AdbError
@@ -30,19 +29,6 @@ if TYPE_CHECKING:
     from android_device import AndroidDevice
     from runnables.runnable_data import RunnableData
 
-@dataclass
-class ProcrankEntry:
-    pid: int
-    vss: int
-    rss: int
-    pss: int
-    uss: int
-    swap: int
-    pswap: int
-    uswap: int
-    zswap: int
-    cmdline: str
-
 
 class ProcrankData(SystemProbeResult):
     """System probe to fetch procrank data."""
@@ -53,12 +39,15 @@ class ProcrankData(SystemProbeResult):
         if not self.data:
             return ""
 
-        # Get field names from the ProcrankEntry dataclass
-        fieldnames = [field.name for field in fields(ProcrankEntry)]
+        fieldnames = [
+            'pid', 'vss', 'rss', 'pss',
+            'uss', 'swap', 'pswap', 'uswap',
+            'zswap', 'cmdline',
+        ]
         writer = csv.DictWriter(output, fieldnames=fieldnames)
         writer.writeheader()
         for _, entry in self.data.items():
-            writer.writerow(entry.__dict__)
+            writer.writerow(entry)
         return output.getvalue()
 
     @staticmethod
@@ -75,33 +64,33 @@ class ProcrankData(SystemProbeResult):
         for result in all_results:
             for cmdline, entry in result.data.items():
                 if cmdline not in process_map:
-                    process_map[entry.cmdline] = {
+                    process_map[entry['cmdline']] = {
                         'vss': [], 'rss': [], 'pss': [], 'uss': [],
                         'swap': [], 'pswap': [], 'uswap': [], 'zswap': []
                     }
-                process_map[cmdline]['vss'].append(entry.vss)
-                process_map[cmdline]['rss'].append(entry.rss)
-                process_map[cmdline]['pss'].append(entry.pss)
-                process_map[cmdline]['uss'].append(entry.uss)
-                process_map[cmdline]['swap'].append(entry.swap)
-                process_map[cmdline]['pswap'].append(entry.pswap)
-                process_map[cmdline]['uswap'].append(entry.uswap)
-                process_map[cmdline]['zswap'].append(entry.zswap)
+                process_map[cmdline]['vss'].append(entry['vss'])
+                process_map[cmdline]['rss'].append(entry['rss'])
+                process_map[cmdline]['pss'].append(entry['pss'])
+                process_map[cmdline]['uss'].append(entry['uss'])
+                process_map[cmdline]['swap'].append(entry['swap'])
+                process_map[cmdline]['pswap'].append(entry['pswap'])
+                process_map[cmdline]['uswap'].append(entry['uswap'])
+                process_map[cmdline]['zswap'].append(entry['zswap'])
 
         aggregated_data = {}
         for cmdline, values in process_map.items():
-            aggregated_entry = ProcrankEntry(
-                pid=0, # PID is not meaningful in aggregate
-                cmdline=cmdline,
-                vss=int(aggregate_function(values['vss'])),
-                rss=int(aggregate_function(values['rss'])),
-                pss=int(aggregate_function(values['pss'])),
-                uss=int(aggregate_function(values['uss'])),
-                swap=int(aggregate_function(values['swap'])),
-                pswap=int(aggregate_function(values['pswap'])),
-                uswap=int(aggregate_function(values['uswap'])),
-                zswap=int(aggregate_function(values['zswap'])),
-            )
+            aggregated_entry = {
+                'pid': 0, # PID is not meaningful in aggregate
+                'cmdline': cmdline,
+                'vss': int(aggregate_function(values['vss'])),
+                'rss': int(aggregate_function(values['rss'])),
+                'pss': int(aggregate_function(values['pss'])),
+                'uss': int(aggregate_function(values['uss'])),
+                'swap': int(aggregate_function(values['swap'])),
+                'pswap': int(aggregate_function(values['pswap'])),
+                'uswap': int(aggregate_function(values['uswap'])),
+                'zswap': int(aggregate_function(values['zswap'])),
+            }
             aggregated_data[cmdline] = aggregated_entry
 
         return ProcrankData(
@@ -166,7 +155,10 @@ class SystemProbeProcrank(SystemProbe):
         """Whether this system probe requires a PID to run properly."""
         return False
 
-    def _parse_procrank(self, procrank_output: str) -> Dict[str, ProcrankEntry]:
+    def _parse_procrank(
+        self,
+        procrank_output: str,
+    ) -> Dict[str, Dict[str, Any]]:
         lines = procrank_output.strip().split('\n')
         entries = {}
         header_found = False
@@ -197,26 +189,26 @@ class SystemProbeProcrank(SystemProbe):
                         return int(s_upper[:-1]) * 1024 * 1024
                     return int(s)
 
-                entry = ProcrankEntry(
-                    pid=int(parts[0]),
-                    vss=parse_mem_value(parts[1]),
-                    rss=parse_mem_value(parts[2]),
-                    pss=parse_mem_value(parts[3]),
-                    uss=parse_mem_value(parts[4]),
-                    swap=parse_mem_value(parts[5]),
-                    pswap=parse_mem_value(parts[6]),
-                    uswap=parse_mem_value(parts[7]),
-                    zswap=parse_mem_value(parts[8]),
-                    cmdline=' '.join(parts[9:])
-                )
-                entries[entry.cmdline] = entry
+                entry = {
+                    'pid': int(parts[0]),
+                    'vss': parse_mem_value(parts[1]),
+                    'rss': parse_mem_value(parts[2]),
+                    'pss': parse_mem_value(parts[3]),
+                    'uss': parse_mem_value(parts[4]),
+                    'swap': parse_mem_value(parts[5]),
+                    'pswap': parse_mem_value(parts[6]),
+                    'uswap': parse_mem_value(parts[7]),
+                    'zswap': parse_mem_value(parts[8]),
+                    'cmdline': ' '.join(parts[9:])
+                }
+                entries[entry['cmdline']] = entry
             except (ValueError, IndexError):
                 # Ignore lines that can't be parsed
                 continue
         return entries
 
     def _execute_and_parse_procrank(
-        self, adb: Adb) -> Dict[str, ProcrankEntry] | None:
+        self, adb: Adb) -> Dict[str, Dict[str, Any]] | None:
         """Executes 'adb shell procrank' and parses the output."""
         try:
             result = adb.adb_command(["shell", "procrank"])
