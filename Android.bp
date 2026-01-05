@@ -71,3 +71,12 @@ python_test_host {
     ],
     libs: ["amemdiff_lib"],
 }
+
+python_test_host {
+    name: "amemdiff_utils_results_summary_test",
+    main: "utils_results_summary_test.py",
+    srcs: [
+        "utils_results_summary_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
