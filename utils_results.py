@@ -21,10 +21,9 @@ import os
 from typing import Dict, List
 from collections import defaultdict
 from dataclasses import is_dataclass
-from copy import deepcopy
 
 from runnables.run_system_probe.system_probe_interface import (
-    SystemProbeResult,
+    SystemProbeResult, ProbeResultConfig
 )
 from utils import make_and_write_file
 from utils_results_summary import (
@@ -48,10 +47,10 @@ def write_all_results(
 
 
 def _calculate_aggregate_diffs(
-    device_aggregates_dict: Dict[int, SystemProbeResult]
+    device_aggregates_dict: Dict[str, Dict[str, SystemProbeResult]]
 ) -> List[SystemProbeResult]:
     """Calculates diffs across device aggregates."""
-    diff_results: Dict[str, SystemProbeResult] = []
+    diff_results: List[SystemProbeResult] = []
     for device_1_name, device_2_name in itertools.permutations(
         device_aggregates_dict.keys(), 2
     ):
@@ -59,17 +58,28 @@ def _calculate_aggregate_diffs(
         device_2_probes = device_aggregates_dict[device_2_name]
 
         for probe_type in device_1_probes.keys() & device_2_probes.keys():
-            result1 = device_1_probes[probe_type].data
-            result2 = device_2_probes[probe_type].data
-            # New system probe with the computed aggregate value.
-            probe_result_copy = deepcopy(
-                device_aggregates_dict[device_1_name][probe_type]
+            result1 = device_1_probes[probe_type]
+            result2 = device_2_probes[probe_type]
+
+            # result1 - result2
+            diff_data = aggregate_dictionary_values(
+                [result1.data, result2.data],
+                lambda x: x[0] - x[1],
             )
-            probe_result_copy.data = aggregate_dictionary_values(
-                [result1, result2],
-                lambda x : x[1] - x[0],
+
+            new_config = ProbeResultConfig(
+                system_probe_name=(
+                    f"{result1.probe_result_config.system_probe_name}_diff"),
+                workload_used=result1.probe_result_config.workload_used,
+                is_aggregate=True
             )
-            diff_results.append(probe_result_copy)
+
+            diff_result = type(result1)(
+                android_device=result1.android_device, # Use device 1 for naming
+                probe_result_config=new_config,
+                data=diff_data
+            )
+            diff_results.append(diff_result)
     return diff_results
 
 
