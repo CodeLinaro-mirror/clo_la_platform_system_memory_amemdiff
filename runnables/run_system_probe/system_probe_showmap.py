@@ -14,26 +14,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# pylint: disable=wrong-import-position
-from __future__ import annotations
-from typing import Any, List, Dict, Callable, TYPE_CHECKING
 
-# Type hints are good but cause circular reference errors.
-if TYPE_CHECKING:
-    from android_device import AndroidDevice
-    from runnables.runnable_data import RunnableData
-
-import io
-import csv
-import sys
+from datetime import datetime
 import re
-import collections
-
-from copy import deepcopy
+import sqlite3
+import sys
+from typing import Any, Dict
 
 from adb import Adb, AdbError
-from runnables.run_system_probe.system_probe_interface import (   # pylint: disable=ungrouped-imports
-    SystemProbe, SystemProbeResult, ProbeResultConfig)
+from android_device import AndroidDevice
+from runnables.run_system_probe.system_probe_interface import SystemProbe
+from runnables.run_workload.workloads.workload_interface import Workload
 from utils_terminal import TerminalPrintColors
 
 
@@ -41,118 +32,30 @@ from utils_terminal import TerminalPrintColors
 # These are made unique for clarity by combining the two header lines from the
 # output.
 HEADERS = [
-      "virtual_size",
-      "RSS",
-      "PSS",
-      "shared_clean",
-      "shared_dirty",
-      "private_clean",
-      "private_dirty",
-      "swap",
-      "swapPSS",
-      "Anon_HugePages",
-      "Shmem_PmdMapped",
-      "File_PmdMapped",
-      "Shared_Hugetlb",
-      "Private_Hugetlb",
-      "Locked",
-      "object_count",
-      "object_name",
+    "virtual_size",
+    "RSS",
+    "PSS",
+    "shared_clean",
+    "shared_dirty",
+    "private_clean",
+    "private_dirty",
+    "swap",
+    "swapPSS",
+    "Anon_HugePages",
+    "Shmem_PmdMapped",
+    "File_PmdMapped",
+    "Shared_Hugetlb",
+    "Private_Hugetlb",
+    "Locked",
+    "object_count",
+    "object_name",
 ]
 
 # Define the end position for each column for fixed-width parsing.
 # This is derived from the '--------' separator line in the command's output.
 COLUMN_END_POS = [
-      8, 17, 26, 35, 44, 53, 62, 71, 80, 90, 100, 110, 119, 128, 137, 142
+    8, 17, 26, 35, 44, 53, 62, 71, 80, 90, 100, 110, 119, 128, 137, 142
 ]
-
-
-
-class ShowmapData(SystemProbeResult):
-    """System probe to fetch /proc/[pid]/showmap data from system_server."""
-
-    def get_csv_data(self) -> str:
-        """Converts the showmap data into a CSV formatted string."""
-        output = io.StringIO()
-        writer = csv.DictWriter(output, fieldnames=HEADERS)
-        writer.writeheader()
-        for row in list(self.data.values()):
-            writer.writerow(row)
-        return output.getvalue()
-
-    def _get_normalized_key_names(self, data: Dict[str, Dict[str, Any]]):
-        d = deepcopy(data)
-
-        intended_key = "[anon:dalvik-main space]"
-        key_to_replace = "[anon:dalvik-main space (region space)]"
-        if key_to_replace in d:
-            d[intended_key] = d[key_to_replace]
-            del d[key_to_replace]
-
-        return d
-
-    @staticmethod
-    def aggregate_across_all_results(
-        all_results: List[ShowmapData],
-        aggregate_function: Callable[List[Any]],
-        aggregate_name: str,
-    ) -> SystemProbeResult:
-        """Aggregates data across multiple ShowmapData results.
-
-        This function takes a list of ShowmapData objects and applies a
-        specified aggregation function (e.g., mean, sum) to the numeric
-        fields of the showmap data. The aggregation is performed per
-        object name, across all provided results.
-
-        Args:
-            all_results: A list of ShowmapData objects to be aggregated.
-            aggregate_function: A callable that takes a list of numeric
-        values and returns a single aggregated value.
-            aggregate_name: A string suffix to be appended to the system
-        probe name to identify the aggregation type (e.g., 'mean', 'diff').
-
-        Returns:
-            A new SystemProbeResult (specifically a ShowmapData instance)
-        containing the aggregated data. The new instance will have a
-        modified system probe name that includes the aggregate_name.
-        """
-        # Structure: {
-        #   object_name: { field_name: [value1, value2, ...], ... }, ...
-        # }
-        aggregated_data = collections.defaultdict(
-            lambda: collections.defaultdict(list))
-
-        # Collect all values for each field of each object across all results
-        for result in all_results:
-            for object_name, showmap_row in result.data.items():
-                for field_name, value in showmap_row.items():
-                    if isinstance(value, (int, float)):
-                        aggregated_data[object_name][field_name].append(value)
-
-        # Apply the aggregate function to the collected values.
-        final_aggregated_rows = {}
-        for object_name, fields_data in aggregated_data.items():
-            aggregated_fields = {
-                field_name: aggregate_function(values)
-                for field_name, values in fields_data.items()
-            }
-            aggregated_fields['object_name'] = object_name
-            final_aggregated_rows[object_name] = aggregated_fields
-
-        # Create a new ShowmapData instance with the aggregated data.
-        first_result = all_results[0]
-        return ShowmapData(
-            android_device=first_result.android_device,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=(
-                    f"{first_result.probe_result_config.system_probe_name}_"
-                    f"{aggregate_name}"
-                ),
-                workload_used=first_result.probe_result_config.workload_used,
-                is_aggregate=True,
-            ),
-            data=final_aggregated_rows,
-        )
 
 
 # pylint: disable=too-few-public-methods
@@ -164,7 +67,7 @@ class SystemProbeShowmap(SystemProbe):
 
     This system probe is able to run the showmap command,
     parse its output, and place showmap data into the
-    ShowmapData dataclass.
+    database.
     """
 
     def __init__(self) -> None:
@@ -174,10 +77,26 @@ class SystemProbeShowmap(SystemProbe):
             "Showmap for pid(s).",
         )
 
-    def _run_analysis(self, runnable_data: RunnableData) -> ShowmapData | None:
-        """Runs and parses the showmap command and returns the results."""
-        serial = runnable_data.android_device_not_null.serial
-        adb = Adb(serial)
+    def _record_probe_data(
+        self,
+        android_device: AndroidDevice,
+        workload: Workload,
+        reboot_count: int,
+        probe_sample_count: int,
+    ) -> None:
+        """Fetches, parses, and stores showmap data.
+
+        Defaults to fetch showmap data from system_server.
+
+        Args:
+          android_device: device under test.
+          workload: relevant device workload for which this probe will
+            then extract memory results from.
+          reboot_count: number of reboots that have occurred thus far.
+          probe_sample_count: number of system probe samples that have
+            been taken thus far.
+        """
+        adb = Adb(android_device.serial)
 
         # Showmap requires adb to be running as root.
         while True:
@@ -186,36 +105,33 @@ class SystemProbeShowmap(SystemProbe):
                 break
             except AdbError as e:
                 print(f"Error setting root: {e}")
-                input("Check device and press Enter to retry...")
+                input("Check device and press Enter to retry...")  # pylint: disable=bad-builtin
 
-        raw_showmap_output = self._execute_showmap(
-            adb,
-            self._showmap_config.pids[0],
-        )
-        if raw_showmap_output:
-            showmap_data_dict = self._parse_showmap_output(raw_showmap_output)
-            return ShowmapData(
-                android_device=runnable_data.android_device_not_null,
-                probe_result_config=ProbeResultConfig(
-                    system_probe_name=self.name,
-                ),
-                data=showmap_data_dict,
+        raw_showmap_output = self._execute_showmap(adb)
+        if not raw_showmap_output:
+            print(
+                f"\t{TerminalPrintColors.RED}",
+                f"Problem with running {self.name}. No output.",
+                TerminalPrintColors.RESET,
             )
 
-        print(
-            f"\t{TerminalPrintColors.RED}",
-            f"Problem with running {self.name}. No output.",
-            TerminalPrintColors.RESET,
+        parsed_data = self._parse_showmap_output(raw_showmap_output)
+        self._insert_data_into_db(
+            android_device.device_name,
+            parsed_data,
+            workload.name,
+            reboot_count,
+            probe_sample_count,
         )
-        return None
 
-    def requires_pid_to_run(self) -> bool:
-        """Whether this system probe requires a PID to run properly."""
-        return True
-
-    def _execute_showmap(self, adb: Adb, pid: int) -> str | None:
+    def _execute_showmap(self, adb: Adb) -> str | None:
         try:
-            return adb.adb_command(["shell", "showmap", str(pid)]).stdout
+            system_server_pid = adb.adb_command(
+                ["shell", "pidof", "system_server"]
+            ).stdout
+            return adb.adb_command(
+                ["shell", "showmap", system_server_pid]
+            ).stdout
         except AdbError:
             return None
 
@@ -230,12 +146,12 @@ class SystemProbeShowmap(SystemProbe):
             A dictionary of parsed data rows grouped by
             object name. The totals row is included under the 'TOTAL' key.
         """
-        lines = output_str.strip().split('\n')
+        lines = output_str.strip().split("\n")
         parsed_data = {}
 
         # Regex to identify a valid data line (starts with whitespace then a
         # digit).
-        data_line_regex = re.compile(r'^\s*\d+')
+        data_line_regex = re.compile(r"^\s*\d+")
 
         for line in lines:
             line_strip = line.strip()
@@ -243,7 +159,7 @@ class SystemProbeShowmap(SystemProbe):
                 continue
 
             # The TOTAL line has the word "TOTAL" at the very end.
-            if line_strip.endswith('TOTAL'):
+            if line_strip.endswith("TOTAL"):
                 parts = line_strip.split()
 
                 # Exclude the "TOTAL" word.
@@ -255,8 +171,8 @@ class SystemProbeShowmap(SystemProbe):
                         for i, val
                         in enumerate(total_values)
                     }
-                    total_data['object_name'] = 'TOTAL'
-                    parsed_data['TOTAL'] = total_data
+                    total_data["object_name"] = "TOTAL"
+                    parsed_data["TOTAL"] = total_data
                 else:
                     print(
                         "Warning: Could not parse TOTAL line due to unexpected "
@@ -284,12 +200,109 @@ class SystemProbeShowmap(SystemProbe):
                 last_column = line[start_pos:].strip()
                 parts = last_column.split(maxsplit=1)
                 if len(parts) == 2 and parts[0].isdigit():
-                    row_values[HEADERS[-2]] = int(parts[0]) # object_count
-                    row_values[HEADERS[-1]] = parts[1]   # object_name
+                    row_values[HEADERS[-2]] = int(parts[0])  # object_count
+                    row_values[HEADERS[-1]] = parts[1]  # object_name
                 else:
-                    row_values[HEADERS[-1]] = last_column # object_name
+                    row_values[HEADERS[-1]] = last_column  # object_name
 
                 showmap_row = row_values
-                parsed_data[showmap_row['object_name']] = showmap_row
+                parsed_data[showmap_row["object_name"]] = showmap_row
 
         return parsed_data
+
+    # pylint: disable=too-many-positional-arguments
+    def _insert_data_into_db(
+        self,
+        device_name: str,
+        parsed_data: Dict[str, int],
+        workload_name: str,
+        reboot_count: int,
+        probe_sample_count: int,
+    ):
+        timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+
+        # Create DB if it doesn't exist
+        connection = sqlite3.connect("amemdiff.db")
+        cursor = connection.cursor()
+        cursor.execute("""\
+        CREATE TABLE IF NOT EXISTS showmap (
+            id INTEGER PRIMARY KEY,
+            timestamp TEXT NOT NULL,
+            reboot_count INTEGER NOT NULL,
+            probe_sample_count INTEGER NOT NULL,
+            device_name TEXT NOT NULL,
+            workload_name TEXT,
+            object_name TEXT,
+            virtual_size INTEGER,
+            RSS INTEGER,
+            PSS INTEGER,
+            shared_clean INTEGER,
+            shared_dirty INTEGER,
+            private_clean INTEGER,
+            private_dirty INTEGER,
+            swap INTEGER,
+            swapPSS INTEGER,
+            Anon_HugePages INTEGER,
+            Shmem_PmdMapped INTEGER,
+            File_PmdMapped INTEGER,
+            Shared_Hugetlb INTEGER,
+            Private_Hugetlb INTEGER,
+            Locked INTEGER,
+            object_count INTEGER
+        )""")
+
+        for key, value in parsed_data.items():
+            row_data = (
+                timestamp,
+                reboot_count,
+                probe_sample_count,
+                device_name,
+                workload_name,
+                key,
+                value["virtual_size"],
+                value["RSS"],
+                value["PSS"],
+                value["shared_clean"],
+                value["shared_dirty"],
+                value["private_clean"],
+                value["private_dirty"],
+                value["swap"],
+                value["swapPSS"],
+                value["Anon_HugePages"],
+                value["Shmem_PmdMapped"],
+                value["File_PmdMapped"],
+                value["Shared_Hugetlb"],
+                value["Private_Hugetlb"],
+                value["Locked"],
+                value["object_count"],
+            )
+            insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
+            sql = f"""\
+            INSERT INTO showmap (
+                timestamp,
+                reboot_count,
+                probe_sample_count,
+                device_name,
+                workload_name,
+                object_name,
+                virtual_size,
+                RSS,
+                PSS,
+                shared_clean,
+                shared_dirty,
+                private_clean,
+                private_dirty,
+                swap,
+                swapPSS,
+                Anon_HugePages,
+                Shmem_PmdMapped,
+                File_PmdMapped,
+                Shared_Hugetlb,
+                Private_Hugetlb,
+                Locked,
+                object_count
+            ) VALUES ({insert_into_column_placeholders})
+            """
+            cursor.execute(sql, row_data)
+        connection.commit()
+        connection.close()

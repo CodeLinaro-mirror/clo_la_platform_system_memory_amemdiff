@@ -16,18 +16,15 @@
 #
 # pylint: disable=wrong-import-position
 from __future__ import annotations
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 # Type hints are good but cause circular reference errors.
 if TYPE_CHECKING:
     from android_device import AndroidDevice
+    from run_config import RunConfig
+    from runnables.run_workload.workloads.workload_interface import Workload
 
 import argparse
-
-from run_config import RunConfig
-from runnables.run_system_probe.system_probe_interface import (
-    SystemProbeResult)
-from runnables.run_workload.workloads.workload_interface import Workload
 # pylint: enable=wrong-import-position
 
 
@@ -45,7 +42,8 @@ class RunnableData:
         self.run_config: RunConfig | None = None
         self.android_device: AndroidDevice | None = None
         self.workload: Workload | None = None
-        self.results_all: List[SystemProbeResult] = []
+        self.probe_sample_count: int | None  = None
+        self.reboot_count: int | None = None
 
     @property
     def args_not_null(self) -> argparse.Namespace:
@@ -70,7 +68,7 @@ class RunnableData:
     @property
     def run_config_not_null(self) -> RunConfig:
         """Returns the RunConfig object, ensuring it's not None."""
-        if not self.run_config:
+        if self.run_config is None:
             raise AssertionError(
                 "The 'RunnableData.run_config' is None. Check it's being set "
                 "prior to its use."
@@ -80,7 +78,7 @@ class RunnableData:
     @property
     def workload_not_null(self) -> Workload:
         """Returns the current Workload object, ensuring it's not None."""
-        if not self.workload:
+        if self.workload is None:
             raise AssertionError(
                 "The 'RunnableData.workload' is None. Check it's being set "
                 "prior to its use."
@@ -88,15 +86,25 @@ class RunnableData:
         return self.workload
 
     @property
-    def results_all_not_null(self) -> List[SystemProbeResult]:
-        """Returns the list of all system probe results."""
-        if not self.results_all:
+    def probe_sample_count_not_null(self) -> int:
+        """Returns the probe_sample_count, ensuring it's not None."""
+        if self.probe_sample_count is None:
             raise AssertionError(
-                "The 'RunnableData.results_all' is empty. Use `runnable_data."
-                "results_all` (omit _not_null) when appending data."
+                "The 'RunnableData.probe_sample_count' is None. "
+                "Check it's being set "
+                "prior to its use."
             )
-        return self.results_all
+        return self.probe_sample_count
 
+    @property
+    def reboot_count_not_null(self) -> int:
+        """Returns the reboot_count, ensuring it's not None."""
+        if self.reboot_count is None:
+            raise AssertionError(
+                "The 'RunnableData.reboot_count' is None. Check it's being set "
+                "prior to its use."
+            )
+        return self.reboot_count
     def __repr__(self):
         """Returns a string representation of the RunnableData object."""
         indented_device_str = str(self.android_device).replace('\n', '\n\t')
@@ -106,5 +114,4 @@ class RunnableData:
             f"\trun_config={self.run_config!r},\n"
             f"\tandroid_device={indented_device_str},\n"
             f"\tworkload={self.workload!r},\n"
-            f"\tresults_all={self.results_all!r}\n)"
         )

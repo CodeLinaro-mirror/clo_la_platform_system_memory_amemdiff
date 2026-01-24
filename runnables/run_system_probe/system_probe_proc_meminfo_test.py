@@ -16,27 +16,13 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
-from statistics import mean
-from subprocess import CompletedProcess
-
-from adb import AdbError
-from android_device import AndroidDevice
-from runnables.runnable_data import RunnableData
-from runnables.run_system_probe.system_probe_interface import ProbeResultConfig
 from runnables.run_system_probe.system_probe_proc_meminfo import (
-    ProcMeminfoData,
-    SystemProbeProcMeminfo,
-)
-
+    SystemProbeProcMeminfo)
 
 # pylint: disable=protected-access
 class SystemProbeProcMeminfoTest(unittest.TestCase):
     def setUp(self):
         self.probe = SystemProbeProcMeminfo()
-        self.mock_device = MagicMock(spec=AndroidDevice)
-        self.mock_device.serial = "test_serial"
-        self.runnable_data = RunnableData()
-        self.runnable_data.android_device = self.mock_device
 
     def test_parse_proc_meminfo_valid_data(self):
         # Test parsing of valid /proc/meminfo output
@@ -63,98 +49,50 @@ AnotherInvalid
         parsed_data = self.probe._parse_proc_meminfo(proc_meminfo_output)
         self.assertEqual(parsed_data, {})
 
-    def test_get_csv_data(self):
-        # Test CSV data generation
-        entry = {'mem_total': 1000, 'mem_free': 500, 'buffers': 0}
-        data = ProcMeminfoData(
-            android_device=self.mock_device,
-            probe_result_config=ProbeResultConfig(system_probe_name="test"),
-            data=entry,
-        )
-        csv_data = data.get_csv_data()
-        # Check for the lines we expect.
-        self.assertIn("name,value", csv_data)
-        self.assertIn("mem_total,1000", csv_data)
-        self.assertIn("mem_free,500", csv_data)
-        # Check a zero value field is also present
-        self.assertIn("buffers,0", csv_data)
+    @patch('sqlite3.connect')
+    @patch('runnables.run_system_probe.system_probe_proc_meminfo.datetime')
+    def test_insert_data_into_db(self, mock_datetime, mock_connect):
+        # Arrange
+        mock_datetime.now.return_value.strftime.return_value = (
+            "01_27_2026_120000.123456")
+        expected_timestamp = "01_27_2026_120000.1234"
 
-    def test_aggregate_across_all_results(self):
-        # Test aggregation of multiple results
-        result1 = ProcMeminfoData(
-            android_device=self.mock_device,
-            probe_result_config=ProbeResultConfig(system_probe_name="test"),
-            data={'mem_total': 1000, 'mem_free': 500},
-        )
-        result2 = ProcMeminfoData(
-            android_device=self.mock_device,
-            probe_result_config=ProbeResultConfig(system_probe_name="test"),
-            data={'mem_total': 2000, 'mem_free': 1000},
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_connect.return_value = mock_conn
+        mock_conn.cursor.return_value = mock_cursor
+
+        parsed_data = {
+            "mem_total": 1000,
+            "mem_free": 500
+        }
+
+        # Act
+        self.probe._insert_data_into_db(
+            device_name="test_device",
+            parsed_data=parsed_data,
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=2
         )
 
-        # Test with mean
-        aggregated_result = ProcMeminfoData.aggregate_across_all_results(
-            [result1, result2], mean, "mean"
-        )
-        self.assertEqual(aggregated_result.data['mem_total'], 1500)
-        self.assertEqual(aggregated_result.data['mem_free'], 750)
-        self.assertEqual(
-            aggregated_result.probe_result_config.system_probe_name, "test_mean"
-        )
+        # Assert
+        mock_connect.assert_called_with("amemdiff.db")
+        mock_conn.commit.assert_called_once()
+        mock_conn.close.assert_called_once()
 
-        # Test with sum
-        aggregated_result_sum = ProcMeminfoData.aggregate_across_all_results(
-            [result1, result2], sum, "sum"
-        )
-        self.assertEqual(aggregated_result_sum.data['mem_total'], 3000)
-        self.assertEqual(aggregated_result_sum.data['mem_free'], 1500)
+        # CREATE TABLE and INSERT INTO
+        self.assertGreaterEqual(mock_cursor.execute.call_count, 2)
 
-    @patch("runnables.run_system_probe.system_probe_proc_meminfo.Adb")
-    def test_run_analysis_success(self, mock_adb_class):
-        # Test successful run of _run_analysis
-        mock_adb_instance = mock_adb_class.return_value
-        mock_adb_instance.adb_command.return_value = CompletedProcess(
-            args=[],
-            returncode=0,
-            stdout="MemTotal: 1000 kB\nMemFree: 500 kB",
-            stderr="",
-        )
+        # Verify one of the INSERT calls
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        sql_query = insert_call[0][0]
+        row_data = insert_call[0][1]
 
-        result = self.probe._run_analysis(self.runnable_data)
-
-        self.assertIsNotNone(result)
-        self.assertIsInstance(result, ProcMeminfoData)
-        self.assertEqual(result.data['mem_total'], 1000)
-        self.assertEqual(result.data['mem_free'], 500)
-        mock_adb_instance.adb_command.assert_called_once_with(
-            ["shell", "cat", "/proc/meminfo"]
-        )
-
-    @patch("runnables.run_system_probe.system_probe_proc_meminfo.Adb")
-    def test_run_analysis_adb_error(self, mock_adb_class):
-        # Test _run_analysis with AdbError
-        mock_adb_instance = mock_adb_class.return_value
-        mock_adb_instance.adb_command.side_effect = AdbError("command", "error")
-
-        result = self.probe._run_analysis(self.runnable_data)
-
-        self.assertIsNone(result)
-
-    @patch("runnables.run_system_probe.system_probe_proc_meminfo.Adb")
-    def test_run_analysis_no_output(self, mock_adb_class):
-        # Test _run_analysis with no output from adb
-        mock_adb_instance = mock_adb_class.return_value
-        mock_adb_instance.adb_command.return_value = CompletedProcess(
-            args=[],
-            returncode=0,
-            stdout="",
-            stderr="",
-        )
-
-        result = self.probe._run_analysis(self.runnable_data)
-
-        self.assertIsNone(result)
-
+        self.assertIn("INSERT INTO proc_meminfo", sql_query)
+        self.assertIn(expected_timestamp, row_data)
+        self.assertIn("test_device", row_data)
+        self.assertIn("test_workload", row_data)
 
 if __name__ == "__main__":
     unittest.main()

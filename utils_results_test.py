@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 #
-# Copyright (C) 2025 The Android Open Source Project
+# Copyright (C) 2026 The Android Open Source Project
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
+# You may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
 #      http://www.apache.org/licenses/LICENSE-2.0
@@ -15,73 +16,207 @@
 # limitations under the License.
 #
 import unittest
+import sqlite3
+import os
+import tempfile
+import shutil
+from utils_results import (
+    write_device_details_file,
+    write_all_results,
+)
 
-from utils_results import _calculate_aggregate_diffs
-from runnables.run_system_probe.system_probe_interface import (
-    SystemProbeResult, ProbeResultConfig)
+class UtilsResultsTest(unittest.TestCase):
+    def setUp(self):
+        self.test_dir = tempfile.mkdtemp()
+        # The functions in utils_results.py expect the db to be in the current
+        # directory.
+        self.original_cwd = os.getcwd()
+        os.chdir(self.test_dir)
+        self.conn = sqlite3.connect("amemdiff.db")
+        self.create_tables()
+        self.insert_test_data()
 
+    def tearDown(self):
+        self.conn.close()
+        os.chdir(self.original_cwd)
+        shutil.rmtree(self.test_dir)
 
-class MockAndroidDevice:
-    def __init__(self, device_name):
-        self.device_name = device_name
+    def create_tables(self):
+        cursor = self.conn.cursor()
+        cursor.execute("""
+        CREATE TABLE device_details (
+            device_name TEXT,
+            serial TEXT,
+            page_size INTEGER,
+            build_fingerprint TEXT
+        )""")
+        cursor.execute("""
+        CREATE TABLE proc_meminfo (
+            timestamp INTEGER,
+            device_name TEXT,
+            workload_name TEXT,
+            metric_name TEXT,
+            size INTEGER
+        )""")
+        cursor.execute("""
+        CREATE TABLE dumpsys_meminfo (
+            timestamp INTEGER,
+            device_name TEXT,
+            workload_name TEXT,
+            process_name TEXT,
+            memory_type TEXT,
+            pss_total INTEGER,
+            private_dirty INTEGER,
+            private_clean INTEGER,
+            swap_dirty INTEGER,
+            rss_total INTEGER,
+            heap_size INTEGER,
+            heap_alloc INTEGER,
+            heap_free INTEGER
+        )""")
+        cursor.execute("""
+        CREATE TABLE procrank (
+            timestamp INTEGER,
+            device_name TEXT,
+            workload_name TEXT,
+            cmdline TEXT,
+            vss INTEGER,
+            rss INTEGER,
+            pss INTEGER,
+            uss INTEGER,
+            swap INTEGER,
+            pswap INTEGER,
+            uswap INTEGER,
+            zswap INTEGER
+        )""")
+        cursor.execute("""
+        CREATE TABLE showmap (
+            timestamp INTEGER,
+            device_name TEXT,
+            workload_name TEXT,
+            object_name TEXT,
+            virtual_size REAL,
+            RSS REAL,
+            PSS REAL,
+            shared_clean REAL,
+            shared_dirty REAL,
+            private_clean REAL,
+            private_dirty REAL,
+            swap REAL,
+            swapPSS REAL,
+            Anon_HugePages REAL,
+            Shmem_PmdMapped REAL,
+            File_PmdMapped REAL,
+            Shared_Hugetlb REAL,
+            Private_Hugetlb REAL,
+            Locked REAL,
+            object_count REAL
+        )""")
+        self.conn.commit()
 
+    def insert_test_data(self):
+        cursor = self.conn.cursor()
+        cursor.execute("INSERT INTO device_details VALUES (?, ?, ?, ?)",
+                       ('dev1', 'ser1', 4096, 'fingerprint1'))
+        cursor.execute("INSERT INTO device_details VALUES (?, ?, ?, ?)",
+                       ('dev2', 'ser2', 4096, 'fingerprint2'))
 
-class MockSystemProbeResult(SystemProbeResult):
-    def __init__(self, android_device, probe_result_config, data):
-        super().__init__(android_device, probe_result_config, data)
+        # workload1 data
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev1', 'workload1', 'mem_total', 1000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev1', 'workload1', 'mem_used', 500))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev1', 'workload1', 'mem_free', 500))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev1', 'workload1', 'mem_available', 500))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'mem_total', 2000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'mem_used', 1000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'mem_free', 1000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'mem_available', 1000))
+        # More data for averaging
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev1', 'workload1', 'mem_total', 1100))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev1', 'workload1', 'mem_used', 600))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev1', 'workload1', 'mem_free', 500))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev1', 'workload1', 'mem_available', 500))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev2', 'workload1', 'mem_total', 2100))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev2', 'workload1', 'mem_used', 1100))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev2', 'workload1', 'mem_free', 1000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (2, 'dev2', 'workload1', 'mem_available', 1000))
 
-    def get_csv_data(self) -> str:
-        return ""
+        cursor.execute("INSERT INTO dumpsys_meminfo VALUES "
+                       "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (1, 'dev1', 'workload1', 'proc1', 'TOTAL', 100, 10, 10,
+                        10, 10, 10, 10, 10))
+        cursor.execute("INSERT INTO dumpsys_meminfo VALUES "
+                       "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'proc1', 'TOTAL', 200, 20, 20,
+                        20, 20, 20, 20, 20))
 
+        cursor.execute("INSERT INTO procrank VALUES "
+                       "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (1, 'dev1', 'workload1', 'cmd1', 1, 2, 3, 4, 5, 6, 7, 8))
+        cursor.execute("INSERT INTO procrank VALUES "
+                       "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'cmd1', 2, 3, 4, 5, 6, 7, 8, 9))
 
-class CalculateAggregateDiffsTest(unittest.TestCase):
-    def test__calculate_aggregate_diffs(self):
-        # Create mock devices
-        device_1 = MockAndroidDevice("device_1")
-        device_2 = MockAndroidDevice("device_2")
+        cursor.execute(
+            "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
+            (1, 'dev1', 'workload1', 'obj1', 1,2,3,4,5,6,7,8,9,10,
+             11,12,13,14,15,16))
+        cursor.execute(
+            "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
+            (1, 'dev2', 'workload1', 'obj1', 2,3,4,5,6,7,8,9,10,
+             11,12,13,14,15,16,17))
 
-        # Create mock probe results
-        probe_config_1 = ProbeResultConfig(
-            system_probe_name="probe_1",
-            workload_used="workload_1",
-            is_aggregate=True)
-        probe_config_2 = ProbeResultConfig(
-            system_probe_name="probe_1",
-            workload_used="workload_1",
-            is_aggregate=True)
+        self.conn.commit()
 
-        data_1 = {"metric_1": 10, "metric_2": 20}
-        data_2 = {"metric_1": 5, "metric_2": 15}
+    def test_write_device_details_file(self):
+        output_dir = "output"
+        os.makedirs(output_dir)
+        write_device_details_file(output_dir)
+        output_file = os.path.join(output_dir, "device_details.csv")
+        self.assertTrue(os.path.exists(output_file))
+        with open(output_file, "r", encoding="UTF-8") as f:
+            lines = f.readlines()
+            self.assertEqual(len(lines), 3)
+            self.assertEqual(
+                lines[0].strip(),
+                "device_name,serial,page_size,build_fingerprint")
+            file_content = "".join(lines)
+            self.assertIn("dev1,ser1,4096,fingerprint1", file_content)
+            self.assertIn("dev2,ser2,4096,fingerprint2", file_content)
 
-        result_1 = MockSystemProbeResult(device_1, probe_config_1, data_1)
-        result_2 = MockSystemProbeResult(device_2, probe_config_2, data_2)
+    def test_write_all_results(self):
+        output_dir = "output"
+        os.makedirs(output_dir)
+        write_all_results(output_dir)
 
-        device_aggregates_dict = {
-            "device_1": {"probe_1": result_1},
-            "device_2": {"probe_1": result_2},
-        }
-
-        diff_results = _calculate_aggregate_diffs(device_aggregates_dict)
-
-        # Check that there are two diff results
-        # (device_1 - device_2 and device_2 - device_1).
-        self.assertEqual(len(diff_results), 2)
-
-        # Check the first diff result (device_1 - device_2)
-        diff_result_1 = diff_results[0]
-        self.assertEqual(diff_result_1.android_device.device_name, "device_1")
-        self.assertEqual(
-            diff_result_1.probe_result_config.system_probe_name, "probe_1_diff")
-        self.assertEqual(diff_result_1.data["metric_1"], 5)
-        self.assertEqual(diff_result_1.data["metric_2"], 5)
-
-        # Check the second diff result (device_2 - device_1)
-        diff_result_2 = diff_results[1]
-        self.assertEqual(diff_result_2.android_device.device_name, "device_2")
-        self.assertEqual(
-            diff_result_2.probe_result_config.system_probe_name, "probe_1_diff")
-        self.assertEqual(diff_result_2.data["metric_1"], -5)
-        self.assertEqual(diff_result_2.data["metric_2"], -5)
+        # Check a few files to see if they are created.
+        self.assertTrue(os.path.exists(
+            os.path.join(output_dir, "ALL_workload1_proc_meminfo.csv")))
+        self.assertTrue(os.path.exists(
+            os.path.join(output_dir, "MEAN_workload1_proc_meminfo.csv")))
+        self.assertTrue(os.path.exists(
+            os.path.join(output_dir, "MEAN_DIFF_workload1_proc_meminfo.csv")))
+        self.assertTrue(os.path.exists(
+            os.path.join(output_dir, "results_summary.txt")))
+        self.assertTrue(os.path.exists(
+            os.path.join(output_dir, "results_summary_DEVICE_TOTALS.csv")))
+        self.assertTrue(os.path.exists(
+            os.path.join(output_dir, "results_summary_PER_PROCESSES.csv")))
 
 
 if __name__ == "__main__":
