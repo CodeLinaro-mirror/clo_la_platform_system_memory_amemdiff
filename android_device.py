@@ -49,6 +49,7 @@ class AndroidDevice:
         self._adb: Optional[Adb] = None
         self.serial = serial
         self._record_device_details_in_sqlite_db()
+        self.post_boot_dmesg_log: Optional[str] = None
 
     @property
     def serial(self) -> str:
@@ -129,6 +130,14 @@ class AndroidDevice:
             raise AdbError("Cannot reboot device, ADB not initialized.")
         print("Rebooting device and waiting 5 minutes...")
         self._adb.adb_command(["reboot"], check=False)
+        self._adb.adb_command(["wait-for-device"], check=False)
+
+    def record_dmesg_logs(self) -> None:
+        """Records dmesg logs."""
+        self._adb.root()
+        self.post_boot_dmesg_log = self._adb.adb_command(
+            ["shell", "dmesg"], check=False,
+        ).stdout
 
     def fetch_and_store_memory_data(self, run_config: RunConfig) -> None:
         """Runs specified workloads, system probes to generate results."""
@@ -158,6 +167,7 @@ class AndroidDevice:
             runnable_data.run_config_not_null.num_reboots + 1
         ):
             self.reboot()
+            self.record_dmesg_logs()
             time.sleep(300)
 
             runnable_data.reboot_count = reboot_count
