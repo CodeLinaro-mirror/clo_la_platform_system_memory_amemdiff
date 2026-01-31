@@ -39,12 +39,14 @@ class AmemdiffTest(unittest.TestCase):
     @patch('amemdiff.get_run_config')
     @patch('amemdiff.AndroidDevice')
     @patch('amemdiff.write_all_results')
+    @patch('amemdiff.write_device_details_file')
     @patch('amemdiff.make_and_write_file')
     @patch('amemdiff.datetime')
     def test_main_writes_run_config_file(
         self,
         mock_datetime,
         mock_make_and_write_file,
+        mock_write_device_details_file,
         mock_write_all_results,
         mock_android_device,
         mock_get_run_config
@@ -62,7 +64,7 @@ class AmemdiffTest(unittest.TestCase):
         mock_get_run_config.return_value = mock_run_config
 
         mock_device = MagicMock()
-        mock_device.get_results.return_value = []
+        mock_device.get_results.return_value = ["result1", "result2"]
         mock_android_device.return_value = mock_device
 
         mock_now = MagicMock()
@@ -77,7 +79,8 @@ class AmemdiffTest(unittest.TestCase):
         mock_make_and_write_file.assert_called_with(
             expected_dir, 'run_config.txt', run_config_str
         )
-        mock_write_all_results.assert_called_with([], expected_dir)
+        mock_write_all_results.assert_called_with(expected_dir)
+        mock_write_device_details_file.assert_called_with(expected_dir)
 
 if __name__ == '__main__':
     unittest.main()
