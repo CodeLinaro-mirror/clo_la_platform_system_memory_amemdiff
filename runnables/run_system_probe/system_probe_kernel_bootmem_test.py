@@ -45,7 +45,7 @@ class SystemProbeKernelBootmemTest(unittest.TestCase):
         self.probe = SystemProbeKernelBootmem()
         self.mock_device = MagicMock()
         self.mock_device.serial = "test_serial"
-        self.mock_device.post_boot_dmesg_log = TEST_LOG
+        self.mock_device.post_boot_logcat_log = TEST_LOG
         self.mock_workload = MagicMock()
         self.mock_workload.name = "test_workload"
 
@@ -81,11 +81,81 @@ class SystemProbeKernelBootmemTest(unittest.TestCase):
         parsed_data = call_args[0]
 
         # Check some of the parsed values
-        self.assertEqual(parsed_data["memmap_sz_kb"], 32768)  # 8192 * 4
+        self.assertEqual(parsed_data["memmap_sz_kb"], 8192 * 4)
         self.assertEqual(parsed_data["early_pcpu_sz_kb"], 448)
         self.assertEqual(parsed_data["kfence_pool_sz_kb"], 2048)
         self.assertEqual(parsed_data["log_buf_len_kb"], 1024)
         self.assertEqual(parsed_data["crashkernel_sz_kb"], 262144)
+
+    @patch("runnables.run_system_probe.system_probe_kernel_bootmem.Adb")
+    @patch(
+        "runnables.run_system_probe.system_probe_kernel_bootmem."
+        "SystemProbeKernelBootmem._insert_data_into_db"
+    )
+    def test_handles_missing_kernel_stats(
+        self,
+        mock_insert_db, mock_adb,
+    ):
+        # Set a logcat log that is not empty but is missing stats.
+        self.mock_device.post_boot_logcat_log = "logcat is not empty"
+
+        # Mock ADB responses.
+        mock_adb_instance = mock_adb.return_value
+        def adb_command_side_effect(cmd):
+            if "getconf" in cmd and "PAGE_SIZE" in cmd:
+                return MagicMock(stdout="4096")
+            if "nproc" in cmd and "--all" in cmd:
+                return MagicMock(stdout="8")
+            return MagicMock(stdout="")
+        mock_adb_instance.adb_command.side_effect = adb_command_side_effect
+
+        # Call the method under test.
+        # pylint: disable=protected-access
+        self.probe._record_probe_data(
+            self.mock_device, self.mock_workload, 1, 1)
+
+        # Assert that data is inserted into the DB.
+        mock_insert_db.assert_called_once()
+        call_args = mock_insert_db.call_args[0]
+        parsed_data = call_args[0]
+
+        # Check that the parsed values are 0 for missing stats.
+        self.assertEqual(parsed_data["swiotlb_sz_kb"], 0)
+        self.assertEqual(parsed_data["early_pcpu_sz_kb"], 0)
+        self.assertEqual(parsed_data["log_buf_len_kb"], 0)
+        self.assertEqual(parsed_data["crashkernel_sz_kb"], 0)
+        self.assertEqual(parsed_data["ramdisk_sz_kb"], 0)
+
+    @patch("runnables.run_system_probe.system_probe_kernel_bootmem.Adb")
+    @patch(
+        "runnables.run_system_probe.system_probe_kernel_bootmem."
+        "SystemProbeKernelBootmem._insert_data_into_db"
+    )
+    def test_handles_empty_logcat_log(
+        self,
+        mock_insert_db,
+        mock_adb,
+    ):
+        # Set an empty logcat log.
+        self.mock_device.post_boot_logcat_log = ""
+
+        # Mock ADB responses.
+        mock_adb_instance = mock_adb.return_value
+        def adb_command_side_effect(cmd):
+            if "getconf" in cmd and "PAGE_SIZE" in cmd:
+                return MagicMock(stdout="4096")
+            if "nproc" in cmd and "--all" in cmd:
+                return MagicMock(stdout="8")
+            return MagicMock(stdout="")
+        mock_adb_instance.adb_command.side_effect = adb_command_side_effect
+
+        # Call the method under test.
+        # pylint: disable=protected-access
+        self.probe._record_probe_data(
+            self.mock_device, self.mock_workload, 1, 1)
+
+        # Assert that data is NOT inserted into the DB.
+        mock_insert_db.assert_not_called()
 
 
 if __name__ == "__main__":
