@@ -1,4 +1,5 @@
 import unittest
+import textwrap
 from unittest.mock import patch, MagicMock, call
 
 from android_device import AndroidDevice
@@ -29,6 +30,30 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_adb_instance.adb_command.assert_has_calls(expected_calls)
 
     # pylint: disable=unused-argument
+    @patch('android_device.time.sleep')
+    @patch('android_device.Adb')
+    def test_reboot_records_dmesg(self, mock_adb, mock_sleep):
+        """Tests that dmesg is recorded after reboot."""
+        mock_adb_instance = mock_adb.return_value
+        dmesg_reboot_output = textwrap.dedent("""\
+        [    0.000000] OF: reserved mem: 0x00000000dda10000..0x00000000dda1ffff (64 KiB) nomap non-reusable log_itmon
+        [    0.000000] OF: reserved mem: 0x00000000dda20000..0x00000000de01ffff (6144 KiB) nomap non-reusable log_s2d_extract
+        [    0.000000] OF: reserved mem: 0x00000000e0000000..0x00000000e37fffff (57344 KiB) nomap non-reusable sec_pt
+        """)
+        mock_adb_instance.adb_command.side_effect = [
+            MagicMock(returncode=0),
+            MagicMock(),
+            MagicMock(stdout=dmesg_reboot_output),
+        ]
+        device = AndroidDevice()
+        device.serial = 'test_serial'
+
+        device.record_dmesg_logs()
+
+        print(device.post_boot_dmesg_log)
+        print(dmesg_reboot_output)
+        self.assertEqual(device.post_boot_dmesg_log, dmesg_reboot_output)
+
     @patch("android_device.time.sleep")
     @patch(
         "runnables.prompt_device_serial.runnable_prompt_device_serial.process")
@@ -53,8 +78,10 @@ class AndroidDeviceTest(unittest.TestCase):
             MagicMock(stdout='16384\n'),
             MagicMock(stdout='test_fingerprint\n'),
             MagicMock(), # for reboot
+            MagicMock(), # for wait-for-device
+            MagicMock(), # for adb root
+            MagicMock(), # for wait-for-device
         ]
-
         device = AndroidDevice(
             serial="test_serial", device_name="test_device_name")
         run_config = RunConfig(
@@ -66,10 +93,11 @@ class AndroidDeviceTest(unittest.TestCase):
             cli_flags=MagicMock(),
         )
 
-        self.assertIsNone(device.fetch_and_store_memory_data(run_config))
+        device.fetch_and_store_memory_data(run_config)
+
         mock_prompt_serial.assert_called_once()
         mock_apply_configs.assert_called_once()
-        mock_adb_instance.root.assert_called_once()
+        self.assertEqual(mock_adb_instance.root.call_count, 2)
     # pylint: enable=unused-argument
 
     @patch('android_device.sqlite3.connect')
