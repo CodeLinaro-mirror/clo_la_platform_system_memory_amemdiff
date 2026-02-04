@@ -15,15 +15,12 @@
 # limitations under the License.
 #
 import unittest
-from unittest.mock import MagicMock
-from runnables.run_system_probe.system_probe_showmap import (
-    SystemProbeShowmap, ShowmapData)
-from runnables.run_system_probe.system_probe_interface import ProbeResultConfig
+from unittest.mock import MagicMock, patch
+from runnables.run_system_probe.system_probe_showmap import SystemProbeShowmap
 
 # pylint: disable=protected-access
 class SystemProbeShowmapTest(unittest.TestCase):
     def test_parse_showmap_output(self):
-        # Arrange
         probe = SystemProbeShowmap()
         mock_output = """
  virtual                     shared   shared  private  private                   Anon      Shmem     File      Shared   Private
@@ -56,15 +53,14 @@ class SystemProbeShowmapTest(unittest.TestCase):
 -------- -------- -------- -------- -------- -------- -------- -------- -------- --------- --------- --------- -------- -------- -------- ---- ------------------------------
 24030108   745412   389222   400752    55280   136680   152700    12392    10853         0         0         0        0        0   172085 6638 TOTAL
 """
-        # Act
         parsed_data = probe._parse_showmap_output(mock_output)
 
-        # Assert
         self.assertIn('TOTAL', parsed_data)
         self.assertEqual(parsed_data['TOTAL']['virtual_size'], 24030108)
         self.assertEqual(parsed_data['TOTAL']['RSS'], 745412)
         self.assertEqual(parsed_data['TOTAL']['PSS'], 389222)
         self.assertEqual(parsed_data['TOTAL']['object_name'], 'TOTAL')
+        self.assertEqual(parsed_data['TOTAL']['object_count'], 6638)
 
         self.assertIn(
             '/apex/com.android.adbd/lib64/libadb_pairing_auth.so', parsed_data)
@@ -85,51 +81,57 @@ class SystemProbeShowmapTest(unittest.TestCase):
             '/apex/com.android.adbd/lib64/libadb_pairing_auth.so',
         )
 
-class ShowmapDataTest(unittest.TestCase):
-    def test_aggregate_across_all_results(self):
-        # Arrange
-        data1 = {
-            'obj1': {'virtual_size': 10, 'RSS': 5, 'object_name': 'obj1'},
-            'obj2': {'virtual_size': 20, 'RSS': 10, 'object_name': 'obj2'}
+    @patch('sqlite3.connect')
+    @patch('runnables.run_system_probe.system_probe_showmap.datetime')
+    def test_insert_data_into_db(self, mock_datetime, mock_connect):
+        probe = SystemProbeShowmap()
+        # The code does datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+        mock_datetime.now.return_value.strftime.return_value = (
+            "01_27_2026_120000.123456")
+        expected_timestamp = "01_27_2026_120000.1234"
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_connect.return_value = mock_conn
+        mock_conn.cursor.return_value = mock_cursor
+
+        parsed_data = {
+            "TOTAL": {
+                "virtual_size": 100, "RSS": 50, "PSS": 25, "shared_clean": 1,
+                "shared_dirty": 2, "private_clean": 3, "private_dirty": 4,
+                "swap": 5, "swapPSS": 6, "Anon_HugePages": 7,
+                "Shmem_PmdMapped": 8, "File_PmdMapped": 9, "Shared_Hugetlb": 10,
+                "Private_Hugetlb": 11, "Locked": 12, "object_count": 13,
+                "object_name": "TOTAL",
+            }
         }
-        data2 = {
-            'obj1': {'virtual_size': 10, 'RSS': 15, 'object_name': 'obj1'},
-            'obj2': {'virtual_size': 30, 'RSS': 20, 'object_name': 'obj2'}
-        }
 
-        mock_device = MagicMock()
-        probe_result_config = ProbeResultConfig(
-            system_probe_name="Showmap",
-            workload_used="workload",
+        probe._insert_data_into_db(
+            device_name="test_device",
+            parsed_data=parsed_data,
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=2
         )
 
-        result1 = ShowmapData(
-            android_device=mock_device,
-            probe_result_config=probe_result_config,
-            data=data1,
-        )
-        result2 = ShowmapData(
-            android_device=mock_device,
-            probe_result_config=probe_result_config,
-            data=data2,
-        )
+        mock_connect.assert_called_with("amemdiff.db")
+        mock_conn.commit.assert_called_once()
+        mock_conn.close.assert_called_once()
 
-        # Act
-        aggregated_result = ShowmapData.aggregate_across_all_results(
-            [result1, result2],
-            sum,
-            'sum'
-        )
+        # Check that cursor.execute was called.
+        # It's called twice: once for CREATE TABLE and once for INSERT INTO.
+        self.assertGreaterEqual(mock_cursor.execute.call_count, 2)
 
-        # Assert
-        self.assertEqual(aggregated_result.data['obj1']['virtual_size'], 20)
-        self.assertEqual(aggregated_result.data['obj1']['RSS'], 20)
-        self.assertEqual(aggregated_result.data['obj2']['virtual_size'], 50)
-        self.assertEqual(aggregated_result.data['obj2']['RSS'], 30)
-        self.assertEqual(
-            aggregated_result.probe_result_config.system_probe_name,
-            "Showmap_sum",
-        )
+        # Verify the last INSERT call specifically.
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        sql_query = insert_call[0][0]
+        row_data = insert_call[0][1]
+
+        self.assertIn("INSERT INTO showmap", sql_query)
+        self.assertEqual(row_data, (
+            expected_timestamp, 1, 2, "test_device", "test_workload", "TOTAL",
+            100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+        ))
 
 if __name__ == '__main__':
     unittest.main()

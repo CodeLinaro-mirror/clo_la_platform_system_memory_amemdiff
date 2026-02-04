@@ -15,96 +15,15 @@
 # limitations under the License.
 #
 
-from __future__ import annotations
-import io
-import csv
-from typing import Dict, List, Any, Callable, TYPE_CHECKING
+from datetime import datetime
+import sqlite3
+from typing import Any, Dict
 
 from adb import Adb, AdbError
-from runnables.run_system_probe.system_probe_interface import \
-    SystemProbe, SystemProbeResult, ProbeResultConfig
+from android_device import AndroidDevice
+from runnables.run_system_probe.system_probe_interface import SystemProbe
+from runnables.run_workload.workloads.workload_interface import Workload
 from utils_terminal import TerminalPrintColors
-
-if TYPE_CHECKING:
-    from android_device import AndroidDevice
-    from runnables.runnable_data import RunnableData
-
-
-class ProcrankData(SystemProbeResult):
-    """System probe to fetch procrank data."""
-
-    def get_csv_data(self) -> str:
-        """Converts the procrank data into a CSV formatted string."""
-        output = io.StringIO()
-        if not self.data:
-            return ""
-
-        fieldnames = [
-            'pid', 'vss', 'rss', 'pss',
-            'uss', 'swap', 'pswap', 'uswap',
-            'zswap', 'cmdline',
-        ]
-        writer = csv.DictWriter(output, fieldnames=fieldnames)
-        writer.writeheader()
-        for _, entry in self.data.items():
-            writer.writerow(entry)
-        return output.getvalue()
-
-    @staticmethod
-    def aggregate_across_all_results(
-        all_results: List[ProcrankData],
-        aggregate_function: Callable[[List[Any]], Any],
-        aggregate_name: str,
-    ) -> SystemProbeResult:
-        """Aggregates data across multiple ProcrankData results."""
-        # This is complex. Let's aggregate by cmdline.
-        # We will sum the values for each process name.
-        process_map: Dict[str, Dict[str, List[int]]] = {}
-
-        for result in all_results:
-            for cmdline, entry in result.data.items():
-                if cmdline not in process_map:
-                    process_map[entry['cmdline']] = {
-                        'vss': [], 'rss': [], 'pss': [], 'uss': [],
-                        'swap': [], 'pswap': [], 'uswap': [], 'zswap': []
-                    }
-                process_map[cmdline]['vss'].append(entry['vss'])
-                process_map[cmdline]['rss'].append(entry['rss'])
-                process_map[cmdline]['pss'].append(entry['pss'])
-                process_map[cmdline]['uss'].append(entry['uss'])
-                process_map[cmdline]['swap'].append(entry['swap'])
-                process_map[cmdline]['pswap'].append(entry['pswap'])
-                process_map[cmdline]['uswap'].append(entry['uswap'])
-                process_map[cmdline]['zswap'].append(entry['zswap'])
-
-        aggregated_data = {}
-        for cmdline, values in process_map.items():
-            aggregated_entry = {
-                'pid': 0, # PID is not meaningful in aggregate
-                'cmdline': cmdline,
-                'vss': int(aggregate_function(values['vss'])),
-                'rss': int(aggregate_function(values['rss'])),
-                'pss': int(aggregate_function(values['pss'])),
-                'uss': int(aggregate_function(values['uss'])),
-                'swap': int(aggregate_function(values['swap'])),
-                'pswap': int(aggregate_function(values['pswap'])),
-                'uswap': int(aggregate_function(values['uswap'])),
-                'zswap': int(aggregate_function(values['zswap'])),
-            }
-            aggregated_data[cmdline] = aggregated_entry
-
-        return ProcrankData(
-            all_results[0].android_device,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=(
-                    f"{all_results[0].probe_result_config.system_probe_name}_"
-                    f"{aggregate_name}"
-                ),
-                workload_used=all_results[0].probe_result_config.workload_used,
-                is_aggregate=True,
-            ),
-            data=aggregated_data,
-        )
 
 
 # pylint: disable=too-few-public-methods
@@ -115,8 +34,7 @@ class SystemProbeProcrank(SystemProbe):
     `procrank`
 
     This system probe is able to run the procrank command,
-    parse its output, and place procrank data into the
-    ProcrankData dataclass.
+    parse its output, and place procrank data into the database.
     """
 
     def __init__(self) -> None:
@@ -126,82 +44,79 @@ class SystemProbeProcrank(SystemProbe):
             "Parses procrank.",
         )
 
-    def _run_analysis(
-        self, runnable_data: RunnableData) -> SystemProbeResult | None:
-        """Runs and parses procrank and returns the results."""
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        parsed_output = self._execute_and_parse_procrank(adb)
-        if not parsed_output:
+    def _record_probe_data(
+        self,
+        android_device: AndroidDevice,
+        workload: Workload,
+        reboot_count: int,
+        probe_sample_count: int,
+    ) -> None:
+        """Fetches, parses, and stores procrank data."""
+        adb = Adb(android_device.serial)
+        parsed_data = self._execute_and_parse_procrank(adb)
+        if not parsed_data:
             print(
                 TerminalPrintColors.RED,
                 f"Problem with running {self.name}. No output.",
                 TerminalPrintColors.RESET,
             )
-            return None
+            return
 
-        return ProcrankData(
-            android_device=runnable_data.android_device_not_null,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=self.name,
-                workload_used=(
-                    runnable_data.workload.name
-                    if runnable_data.workload else None
-                ),
-            ),
-            data=parsed_output,
+        self._insert_data_into_db(
+            parsed_data,
+            android_device.device_name,
+            workload.name,
+            reboot_count,
+            probe_sample_count,
         )
-
-    def requires_pid_to_run(self) -> bool:
-        """Whether this system probe requires a PID to run properly."""
-        return False
 
     def _parse_procrank(
         self,
         procrank_output: str,
     ) -> Dict[str, Dict[str, Any]]:
-        lines = procrank_output.strip().split('\n')
+        lines = procrank_output.strip().split("\n")
         entries = {}
         header_found = False
         for line in lines:
             if not header_found:
-                if 'PID' in line and 'cmdline' in line:
+                if "PID" in line and "cmdline" in line:
                     header_found = True
                 continue
 
-            if '------' in line:
+            if "------" in line:
                 continue
-            if 'TOTAL' in line:
-                break # Stop before the total line
+            if "TOTAL" in line:
+                break
 
             parts = line.split()
             if len(parts) < 10:
                 continue
 
             try:
-                # Helper to parse values like '1234K' into 1234
+                # Helper to parse values like "1234K" into 1234
                 def parse_mem_value(s: str) -> int:
                     s_upper = s.upper()
-                    if s_upper.endswith('K'):
+                    if s_upper.endswith("K"):
                         return int(s_upper[:-1])
-                    if s_upper.endswith('M'):
+                    if s_upper.endswith("M"):
                         return int(s_upper[:-1]) * 1024
-                    if s_upper.endswith('G'):
+                    if s_upper.endswith("G"):
                         return int(s_upper[:-1]) * 1024 * 1024
                     return int(s)
 
                 entry = {
-                    'pid': int(parts[0]),
-                    'vss': parse_mem_value(parts[1]),
-                    'rss': parse_mem_value(parts[2]),
-                    'pss': parse_mem_value(parts[3]),
-                    'uss': parse_mem_value(parts[4]),
-                    'swap': parse_mem_value(parts[5]),
-                    'pswap': parse_mem_value(parts[6]),
-                    'uswap': parse_mem_value(parts[7]),
-                    'zswap': parse_mem_value(parts[8]),
-                    'cmdline': ' '.join(parts[9:])
+                    "pid": int(parts[0]),
+                    "vss": parse_mem_value(parts[1]),
+                    "rss": parse_mem_value(parts[2]),
+                    "pss": parse_mem_value(parts[3]),
+                    "uss": parse_mem_value(parts[4]),
+                    "swap": parse_mem_value(parts[5]),
+                    "pswap": parse_mem_value(parts[6]),
+                    "uswap": parse_mem_value(parts[7]),
+                    "zswap": parse_mem_value(parts[8]),
+                    "cmdline": " ".join(parts[9:])
                 }
-                entries[entry['cmdline']] = entry
+                entries[entry["cmdline"]] = entry
             except (ValueError, IndexError):
                 # Ignore lines that can't be parsed
                 continue
@@ -219,3 +134,80 @@ class SystemProbeProcrank(SystemProbe):
                   "Procrank might not be available on this device or build. "
                   "Try `adb shell procrank` to check.")
             return None
+
+    # pylint: disable=too-many-positional-arguments
+    def _insert_data_into_db(
+        self,
+        parsed_data: Dict[str, int],
+        device_name: str,
+        workload_name: str,
+        reboot_count: int,
+        probe_sample_count: int,
+    ):
+        timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+
+        # Create DB if it doesn't exist
+        connection = sqlite3.connect("amemdiff.db")
+        cursor = connection.cursor()
+        cursor.execute("""\
+        CREATE TABLE IF NOT EXISTS procrank (
+            id INTEGER PRIMARY KEY,
+            timestamp TEXT NOT NULL,
+            reboot_count INTEGER NOT NULL,
+            probe_sample_count INTEGER NOT NULL,
+            device_name TEXT NOT NULL,
+            workload_name TEXT,
+            cmdline TEXT NOT NULL,
+            pid INTEGER,
+            vss INTEGER,
+            rss INTEGER,
+            pss INTEGER,
+            uss INTEGER,
+            swap INTEGER,
+            pswap INTEGER,
+            uswap INTEGER,
+            zswap INTEGER
+        )""")
+
+        for key, value in parsed_data.items():
+            cursor.execute(
+                """\
+                INSERT INTO procrank (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    cmdline,
+                    pid,
+                    vss,
+                    rss,
+                    pss,
+                    uss,
+                    swap,
+                    pswap,
+                    uswap,
+                    zswap
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    key,
+                    value["pid"],
+                    value["vss"],
+                    value["rss"],
+                    value["pss"],
+                    value["uss"],
+                    value["swap"],
+                    value["pswap"],
+                    value["uswap"],
+                    value["zswap"]
+                ),
+            )
+        connection.commit()
+        connection.close()

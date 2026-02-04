@@ -15,22 +15,21 @@
 # limitations under the License.
 #
 
-import time
-from typing import List, Optional
+from __future__ import annotations
 
-# pylint: disable=line-too-long
+import time
+import sqlite3
+from typing import Optional, TYPE_CHECKING
+
 from adb import Adb, AdbError
-from run_config import RunConfig
 from runnables.apply_device_configs import runnable_apply_device_configs
-from runnables.calculate_result_data_across_runs import (
-    runnable_calculate_result_data_across_runs,
-)
 from runnables.prompt_device_serial import runnable_prompt_device_serial
 from runnables.run_system_probe import runnable_run_system_probe
-from runnables.run_system_probe.system_probe_interface import SystemProbeResult
 from runnables.run_workload import runnable_run_workload
 from utils_terminal import TerminalPrintColors
-# pylint: enable=line-too-long
+
+if TYPE_CHECKING:
+    from run_config import RunConfig
 
 
 class AndroidDevice:
@@ -49,6 +48,7 @@ class AndroidDevice:
         self.build_fingerprint = ""
         self._adb: Optional[Adb] = None
         self.serial = serial
+        self._record_device_details_in_sqlite_db()
 
     @property
     def serial(self) -> str:
@@ -82,6 +82,37 @@ class AndroidDevice:
         except AdbError:
             self.build_fingerprint = ""
 
+    def _record_device_details_in_sqlite_db(self):
+        connection = sqlite3.connect("amemdiff.db")
+        cursor = connection.cursor()
+        cursor.execute(
+            """\
+            CREATE TABLE IF NOT EXISTS device_details (
+                id INTEGER PRIMARY KEY,
+                device_name TEXT NOT NULL,
+                serial TEXT,
+                page_size INTEGER,
+                build_fingerprint TEXT
+            )""")
+        cursor.execute(
+            """\
+            INSERT INTO device_details (
+                device_name,
+                serial,
+                page_size,
+                build_fingerprint
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (
+                self.device_name,
+                self.serial,
+                self.page_size,
+                self.build_fingerprint,
+            ),
+        )
+        connection.commit()
+        connection.close()
+
     def __str__(self) -> str:
         return (
             "AndroidDevice(\n"
@@ -93,13 +124,13 @@ class AndroidDevice:
         )
 
     def reboot(self) -> None:
-        """Reboots the device"""
+        """Reboots the device."""
         if not self._adb:
             raise AdbError("Cannot reboot device, ADB not initialized.")
         print("Rebooting device and waiting 5 minutes...")
         self._adb.adb_command(["reboot"], check=False)
 
-    def get_results(self, run_config: RunConfig) -> List[SystemProbeResult]:
+    def fetch_and_store_memory_data(self, run_config: RunConfig) -> None:
         """Runs specified workloads, system probes to generate results."""
         from runnables.runnable_data import RunnableData  # pylint: disable=import-outside-toplevel
         runnable_data = RunnableData()
@@ -122,11 +153,14 @@ class AndroidDevice:
         )
         # pylint: enable=no-member
 
-        for reboot_run in range(
-            runnable_data.run_config_not_null.num_reboots
+        for reboot_count in range(
+            1,
+            runnable_data.run_config_not_null.num_reboots + 1
         ):
             self.reboot()
             time.sleep(300)
+
+            runnable_data.reboot_count = reboot_count
 
             # After reboot, adb needs to be set to root again.
             if not self._adb:
@@ -139,20 +173,23 @@ class AndroidDevice:
                     break
                 except AdbError as e:
                     print(f"Failed to set root after reboot: {e}")
+                    # pylint: disable=bad-builtin
                     input(
                         "Please check device connection and "
                         "press Enter to retry..."
                     )
 
             print(
-                f"  ├─ Reboot run #{reboot_run+1} of "
+                f"  ├─ Reboot run #{reboot_count} of "
                 f"{runnable_data.run_config_not_null.num_reboots}"
             )
             for workload in runnable_data.run_config_not_null.workloads:
-                for _ in range(
-                    runnable_data.run_config_not_null.runs_per_workload
+                for probe_sample_count in range(
+                    1,
+                    runnable_data.run_config_not_null.runs_per_workload +1
                 ):
                     runnable_data.workload = workload
+                    runnable_data.probe_sample_count = probe_sample_count
 
                     system_probes_print_string = ",".join(
                         [
@@ -176,7 +213,3 @@ class AndroidDevice:
 
                 # end for _
             # end for workload
-
-        runnable_calculate_result_data_across_runs.process(runnable_data)
-
-        return runnable_data.results_all
