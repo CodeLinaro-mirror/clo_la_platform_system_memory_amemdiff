@@ -15,96 +15,15 @@
 # limitations under the License.
 #
 
-from __future__ import annotations
-import io
-import csv
-from typing import Dict, List, Any, Callable, TYPE_CHECKING
+from datetime import datetime
+import sqlite3
+from typing import Dict
 
 from adb import Adb, AdbError
-from runnables.run_system_probe.system_probe_interface import (
-    SystemProbe, SystemProbeResult, ProbeResultConfig)
+from android_device import AndroidDevice
+from runnables.run_system_probe.system_probe_interface import SystemProbe
+from runnables.run_workload.workloads.workload_interface import Workload
 from utils_terminal import TerminalPrintColors
-
-if TYPE_CHECKING:
-    from android_device import AndroidDevice
-    from runnables.runnable_data import RunnableData
-
-
-class ProcMeminfoData(SystemProbeResult):
-    """System probe to fetch /proc/meminfo data."""
-
-    def get_csv_data(self) -> str:
-        """Converts the /proc/meminfo data into a CSV formatted string.
-
-        Example output:
-            name,value
-            MemTotal,7752984
-            MemFree,595552
-            MemAvailable,3469004
-            Buffers,49752
-            ...
-        """
-        output = io.StringIO()
-        writer = csv.DictWriter(output, fieldnames=["name", "value"])
-        writer.writeheader()
-        for name, value in self.data.items():
-            writer.writerow(
-                {"name": name, "value": value})
-        return output.getvalue()
-
-    @staticmethod
-    def aggregate_across_all_results(
-        all_results: List[ProcMeminfoData],
-        aggregate_function: Callable[[List[Any]], Any],
-        aggregate_name: str,
-    ) -> SystemProbeResult:
-        """Aggregates data across multiple ProcMeminfoData results.
-
-        This function takes a list of ProcMeminfoData objects and applies a
-        specified aggregation function (e.g., mean, sum) to the numeric values
-        of the /proc/meminfo data. The aggregation is performed per metric name
-        (e.g., 'MemTotal', 'MemFree') across all provided results.
-
-        Args:
-            all_results: A list of ProcMeminfoData objects to be aggregated.
-            aggregate_function: A callable that takes a list of numeric
-        values and returns a single aggregated value.
-            aggregate_name: A string suffix to be appended to the system
-        probe name to identify the aggregation type (e.g., 'mean', 'diff').
-
-        Returns:
-            A new ProcMeminfoData instance containing the aggregate data.
-        The new instance will have a modified system probe name that
-        includes a "_name" suffix.
-        """
-        aggregated_data = {}
-        if not all_results:
-            return ProcMeminfoData(
-                None,
-                probe_result_config=ProbeResultConfig(
-                    system_probe_name=f"_{aggregate_name}",
-                    is_aggregate=True,
-                ),
-                data={},
-            )
-
-        # Assuming all results have the same keys.
-        for key in all_results[0].data.keys():
-            values = [r.data.get(key, 0) for r in all_results]
-            aggregated_data[key] = aggregate_function(values)
-
-        return ProcMeminfoData(
-            all_results[0].android_device,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=(
-                    f"{all_results[0].probe_result_config.system_probe_name}_"
-                    f"{aggregate_name}"
-                ),
-                workload_used=all_results[0].probe_result_config.workload_used,
-                is_aggregate=True,
-            ),
-            data=aggregated_data,
-        )
 
 
 # pylint: disable=too-few-public-methods
@@ -116,7 +35,7 @@ class SystemProbeProcMeminfo(SystemProbe):
 
     This system probe is able to read /proc/meminfo data,
     parse its output, and place meminfo data into the
-    ProcMeminfoData dataclass.
+    database.
     """
 
     def __init__(self) -> None:
@@ -126,30 +45,37 @@ class SystemProbeProcMeminfo(SystemProbe):
             "Parses /proc/meminfo.",
         )
 
-    def _run_analysis(
-        self, runnable_data: RunnableData) -> SystemProbeResult | None:
-        """Runs and parses /proc/meminfo and returns the results."""
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        parsed_output = self._execute_and_parse_proc_meminfo(adb)
-        if not parsed_output:
+    def _record_probe_data(
+        self,
+        android_device: AndroidDevice,
+        workload: Workload,
+        reboot_count: int,
+        probe_sample_count: int,
+    ) -> None:
+        """Fetches, parses, and stores /proc/meminfo data."""
+        adb = Adb(android_device.serial)
+        parsed_data = self._execute_and_parse_proc_meminfo(adb)
+
+        # Calculate mem_used.
+        parsed_data["mem_used"] = (
+            parsed_data.get("mem_total", 0)
+            - parsed_data.get("mem_available", 0)
+        )
+
+        if not parsed_data:
             print(
                 TerminalPrintColors.RED,
                 f"Problem with running {self.name}. No output.",
                 TerminalPrintColors.RESET,
             )
-            return None
-
-        return ProcMeminfoData(
-            android_device=runnable_data.android_device_not_null,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=self.name,
-            ),
-            data=parsed_output,
+            return
+        self._insert_data_into_db(
+            android_device.device_name,
+            parsed_data,
+            workload.name,
+            reboot_count,
+            probe_sample_count,
         )
-
-    def requires_pid_to_run(self) -> bool:
-        """Whether this system probe requires a PID to run properly."""
-        return False
 
     def _parse_proc_meminfo(self, proc_meminfo_output: str) -> Dict[str, int]:
         meminfo_data = {}
@@ -166,7 +92,7 @@ class SystemProbeProcMeminfo(SystemProbe):
                 key = to_snake_case(parts[0].strip())
                 value_str = parts[1].strip()
                 value_parts = value_str.split()
-                if len(value_parts) > 0 and value_parts[0].isdigit():
+                if value_parts and value_parts[0].isdigit():
                     meminfo_data[key] = int(value_parts[0])
 
         return meminfo_data
@@ -175,13 +101,70 @@ class SystemProbeProcMeminfo(SystemProbe):
         self, adb: Adb) -> Dict[str, int] | None:
         """Executes 'adb shell cat /proc/meminfo' and parses the output.
 
-        returns:
+        Args:
+          adb: adb connection object for the device under test.
+
+        Returns:
             A dictionary of the parsed data if successful, otherwise None.
         """
         try:
             result = adb.adb_command(["shell", "cat", "/proc/meminfo"])
             return self._parse_proc_meminfo(result.stdout)
         except AdbError as e:
-            print(f"\n\n========= Issue calling cat /proc/meminfo =========\n\n"
-                    f"error: {e}\n\n")
+            print(
+                f"\n\n========= Issue calling cat /proc/meminfo =========\n\n"
+                f"error: {e}\n\n")
             return None
+
+    # pylint: disable=too-many-positional-arguments
+    def _insert_data_into_db(
+        self,
+        device_name: str,
+        parsed_data: Dict[str, int],
+        workload_name: str,
+        reboot_count: int,
+        probe_sample_count: int,
+    ) -> None:
+        timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+
+        # Create DB if it doesn't exist
+        connection = sqlite3.connect("amemdiff.db")
+        cursor = connection.cursor()
+        cursor.execute(
+            """\
+            CREATE TABLE IF NOT EXISTS proc_meminfo (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                reboot_count INTEGER NOT NULL,
+                probe_sample_count INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                workload_name TEXT,
+                metric_name TEXT NOT NULL,
+                size INTEGER
+            )""")
+
+        for key, value in parsed_data.items():
+            row_data = (
+                timestamp,
+                reboot_count,
+                probe_sample_count,
+                device_name,
+                workload_name,
+                key,
+                value,
+            )
+            insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
+            sql = f"""\
+            INSERT INTO proc_meminfo (
+              timestamp,
+              reboot_count,
+              probe_sample_count,
+              device_name,
+              workload_name,
+              metric_name,
+              size
+            ) VALUES ({insert_into_column_placeholders})
+            """
+            cursor.execute(sql, row_data)
+        connection.commit()
+        connection.close()

@@ -30,12 +30,19 @@ further analysis.
     *   Run `adb devices`.
     *   Ensure the target devices are available.
 
+1.  **Build amemdiff.**
+    From the root of the Android source tree:
+    ```shell
+    m amemdiff
+    ```
+
 1.  **Fetch the device socket address for each Android device.**
     *   From `adb devices`, note down the socket address. The format is `localhost:12345`.
 
 1.  **Run amemdiff**
+    From the root of the Android source tree:
     ```shell
-    python3 amemdiff.py -d=d1name/localhost:12345,d2name/localhost:54321
+    out/host/linux-x86/bin/amemdiff -d=d1name/localhost:12345,d2name/localhost:54321
     ```
     This run uses all default options:
     *   4 runs per device per workload.
