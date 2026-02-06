@@ -49,9 +49,8 @@ AnotherInvalid
         parsed_data = self.probe._parse_proc_meminfo(proc_meminfo_output)
         self.assertEqual(parsed_data, {})
 
-    @patch('sqlite3.connect')
     @patch('runnables.run_system_probe.system_probe_proc_meminfo.datetime')
-    def test_insert_data_into_db(self, mock_datetime, mock_connect):
+    def test_insert_data_into_db(self, mock_datetime):
         # Arrange
         mock_datetime.now.return_value.strftime.return_value = (
             "01_27_2026_120000.123456")
@@ -59,7 +58,6 @@ AnotherInvalid
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
-        mock_connect.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
 
         parsed_data = {
@@ -73,13 +71,12 @@ AnotherInvalid
             parsed_data=parsed_data,
             workload_name="test_workload",
             reboot_count=1,
-            probe_sample_count=2
+            probe_sample_count=2,
+            database_connection=mock_conn,
         )
 
         # Assert
-        mock_connect.assert_called_with("amemdiff.db")
         mock_conn.commit.assert_called_once()
-        mock_conn.close.assert_called_once()
 
         # CREATE TABLE and INSERT INTO
         self.assertGreaterEqual(mock_cursor.execute.call_count, 2)

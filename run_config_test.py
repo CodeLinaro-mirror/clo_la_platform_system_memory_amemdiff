@@ -26,17 +26,25 @@ from runnables.run_workload.workloads.steady_state_workload import (
 class RunConfigTest(unittest.TestCase):
     """Unit tests for run_config."""
 
+    @patch('run_config.sqlite3.connect')
     @patch('run_config.Adb')
-    def test_get_run_config_defaults(self, _mock_adb):
+    def test_get_run_config_defaults(
+        self,
+        _mock_adb,
+        mock_sqlite_connect,
+    ):
         args = argparse.Namespace(
             runs_per_workload=1,
             num_reboots=3,
             skip_device_configs=False,
             device_configs=[],
             system_probes=[],
-            workloads=[]
+            workloads=[],
+            database_file_path="",
         )
 
+        mock_sqlite_connect.return_value = MagicMock(
+            connection_name="test connection")
         mock_device_config = MagicMock()
         mock_system_probe = MagicMock()
 
@@ -60,6 +68,9 @@ class RunConfigTest(unittest.TestCase):
             self.assertEqual(len(config.workloads), 1)
             self.assertIsInstance(config.workloads[0], SteadyStateWorkload)
             self.assertEqual(config.cli_flags, args)
+            self.assertIsInstance(config.database_connection, MagicMock)
+            self.assertEqual(
+                config.database_connection.connection_name, "test connection")
 
     @patch('run_config.Adb')
     def test_get_run_config_custom_args(self, _mock_adb):
@@ -69,7 +80,8 @@ class RunConfigTest(unittest.TestCase):
             skip_device_configs=False,
             device_configs=['MyDeviceConfig'],
             system_probes=['MySystemProbe'],
-            workloads=['MyWorkload', 'SteadyStateWorkload']
+            workloads=['MyWorkload', 'SteadyStateWorkload'],
+            database_file_path="",
         )
 
         mock_device_config = MagicMock()
@@ -114,7 +126,8 @@ class RunConfigTest(unittest.TestCase):
             skip_device_configs=True,
             device_configs=['MyDeviceConfig'], # This should be ignored
             system_probes=[],
-            workloads=[]
+            workloads=[],
+            database_file_path="",
         )
 
         mock_device_config = MagicMock()

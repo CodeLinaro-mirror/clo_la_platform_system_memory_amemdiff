@@ -29,9 +29,9 @@ TABLE_NAMES = [
 
 def write_device_details_file(
     output_directory: str,
+    database_connection: sqlite3.Connection,
 ) -> None:
-    connection = sqlite3.connect("amemdiff.db")
-    cursor = connection.cursor()
+    cursor = database_connection.cursor()
     cursor.execute("""\
     SELECT
       device_name,
@@ -51,33 +51,31 @@ def write_device_details_file(
 
 def write_all_results(
     output_directory: str,
+    database_connection: sqlite3.Connection,
 ):
     """Write all results to the output directory."""
-    connection = sqlite3.connect("amemdiff.db")
     # All raw results.
-    _write_all_n_runs(output_directory, connection)
+    _write_all_n_runs(output_directory, database_connection)
 
     # Aggregates.
-    _write_aggregate_proc_meminfo(output_directory, connection)
-    _write_aggregate_dumpsys_meminfo(output_directory, connection)
-    _write_aggregate_procrank(output_directory, connection)
-    _write_aggregate_showmap(output_directory, connection)
+    _write_aggregate_proc_meminfo(output_directory, database_connection)
+    _write_aggregate_dumpsys_meminfo(output_directory, database_connection)
+    _write_aggregate_procrank(output_directory, database_connection)
+    _write_aggregate_showmap(output_directory, database_connection)
 
     # Aggregate diffs across devices.
-    _write_aggregate_diffs_proc_meminfo(output_directory, connection)
+    _write_aggregate_diffs_proc_meminfo(output_directory, database_connection)
 
     # Memory overview/summary.
-    _write_results_summary(output_directory, connection)
-
-    connection.close()
+    _write_results_summary(output_directory, database_connection)
 
 
 def _write_aggregate_proc_meminfo(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the proc_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     query = """\
@@ -106,10 +104,10 @@ def _write_aggregate_proc_meminfo(
 
 def _write_aggregate_dumpsys_meminfo(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the dumpsys_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -156,10 +154,10 @@ def _write_aggregate_dumpsys_meminfo(
 
 def _write_aggregate_procrank(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the dumpsys_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -202,10 +200,10 @@ def _write_aggregate_procrank(
 
 def _write_aggregate_showmap(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the dumpsys_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -259,10 +257,10 @@ def _write_aggregate_showmap(
 
 def _write_aggregate_diffs_proc_meminfo(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates and diffs /proc/meminfo data across devices."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -309,10 +307,10 @@ def _write_aggregate_diffs_proc_meminfo(
 
 def _write_all_n_runs(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Write all N runs worth of data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     for table_name in TABLE_NAMES:
         # Query data.

@@ -105,7 +105,7 @@ class SystemProbeShowmap(SystemProbe):
                 break
             except AdbError as e:
                 print(f"Error setting root: {e}")
-                input("Check device and press Enter to retry...")  # pylint: disable=bad-builtin
+                input("Check device and press Enter to retry...")
 
         raw_showmap_output = self._execute_showmap(adb)
         if not raw_showmap_output:
@@ -122,6 +122,7 @@ class SystemProbeShowmap(SystemProbe):
             workload.name,
             reboot_count,
             probe_sample_count,
+            android_device.database_connection,
         )
 
     def _execute_showmap(self, adb: Adb) -> str | None:
@@ -218,12 +219,12 @@ class SystemProbeShowmap(SystemProbe):
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
+        database_connection: sqlite3.Connection,
     ):
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
 
         # Create DB if it doesn't exist
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = database_connection.cursor()
         cursor.execute("""\
         CREATE TABLE IF NOT EXISTS showmap (
             id INTEGER PRIMARY KEY,
@@ -304,5 +305,4 @@ class SystemProbeShowmap(SystemProbe):
             ) VALUES ({insert_into_column_placeholders})
             """
             cursor.execute(sql, row_data)
-        connection.commit()
-        connection.close()
+        database_connection.commit()

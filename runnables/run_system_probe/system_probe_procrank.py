@@ -68,6 +68,7 @@ class SystemProbeProcrank(SystemProbe):
             workload.name,
             reboot_count,
             probe_sample_count,
+            android_device.database_connection,
         )
 
     def _parse_procrank(
@@ -143,12 +144,12 @@ class SystemProbeProcrank(SystemProbe):
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
+        database_connection: sqlite3.Connection,
     ):
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
 
         # Create DB if it doesn't exist
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = database_connection.cursor()
         cursor.execute("""\
         CREATE TABLE IF NOT EXISTS procrank (
             id INTEGER PRIMARY KEY,
@@ -209,5 +210,4 @@ class SystemProbeProcrank(SystemProbe):
                     value["zswap"]
                 ),
             )
-        connection.commit()
-        connection.close()
+        database_connection.commit()

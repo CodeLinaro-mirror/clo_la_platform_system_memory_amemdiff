@@ -110,6 +110,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             workload.name,
             reboot_count,
             probe_sample_count,
+            android_device.database_connection,
         )
         return None
 
@@ -211,12 +212,12 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
+        database_connection: sqlite3.Connection,
     ) -> None:
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
 
         # Create DB if it doesn't exist
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = database_connection.cursor()
         cursor.execute(
             """\
             CREATE TABLE IF NOT EXISTS dumpsys_meminfo (
@@ -279,5 +280,4 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 ) VALUES ({insert_into_column_placeholders})
                 """
                 cursor.execute(sql, row_data)
-        connection.commit()
-        connection.close()
+        database_connection.commit()

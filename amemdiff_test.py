@@ -79,8 +79,12 @@ class AmemdiffTest(unittest.TestCase):
         mock_make_and_write_file.assert_called_with(
             expected_dir, 'run_config.txt', run_config_str
         )
-        mock_write_all_results.assert_called_with(expected_dir)
-        mock_write_device_details_file.assert_called_with(expected_dir)
+        mock_write_all_results.assert_called_with(
+            expected_dir, mock_run_config.database_connection
+        )
+        mock_write_device_details_file.assert_called_with(
+            expected_dir, mock_run_config.database_connection
+        )
 
 if __name__ == '__main__':
     unittest.main()

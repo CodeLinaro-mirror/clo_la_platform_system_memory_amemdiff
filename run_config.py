@@ -16,6 +16,7 @@
 #
 import argparse
 import json
+import sqlite3
 
 from dataclasses import dataclass
 from typing import List
@@ -46,6 +47,7 @@ class RunConfig:
     system_probes: List[SystemProbe]
     device_configs: List[DeviceConfig]
     cli_flags: argparse.Namespace
+    database_connection: sqlite3.Connection
 
     def __str__(self):
         formatted_cli_flags = json.dumps(
@@ -103,6 +105,8 @@ def get_run_config(args: argparse.Namespace) -> RunConfig:
     """Returns a run config based defaults or overriding args."""
     _ = Adb()
 
+    database_connection = sqlite3.connect(":memory:")
+
     # Device configs.
     device_config_classes = _get_chosen_device_configs(args)
     device_configs = [dc() for dc in device_config_classes]
@@ -135,4 +139,5 @@ def get_run_config(args: argparse.Namespace) -> RunConfig:
         system_probes=system_probes,
         device_configs=device_configs,
         cli_flags=args,
+        database_connection=database_connection,
     )
