@@ -19,11 +19,13 @@ import unittest
 import sqlite3
 import os
 import tempfile
+import textwrap
 import shutil
 from utils_results import (
     write_device_details_file,
     write_all_results,
 )
+
 
 class UtilsResultsTest(unittest.TestCase):
     def setUp(self):
@@ -112,6 +114,26 @@ class UtilsResultsTest(unittest.TestCase):
             Locked REAL,
             object_count REAL
         )""")
+        cursor.execute("""\
+        CREATE TABLE IF NOT EXISTS kernel_bootmem (
+        id INTEGER PRIMARY KEY,
+            timestamp TEXT NOT NULL,
+            reboot_count INTEGER NOT NULL,
+            probe_sample_count INTEGER NOT NULL,
+            device_name TEXT NOT NULL,
+            workload_name TEXT,
+            ramdisk_sz_kb INTEGER,
+            carveouts_sz_kb INTEGER,
+            memmap_sz_kb INTEGER,
+            early_large_system_hash_sz_kb INTEGER,
+            early_pcpu_sz_kb INTEGER,
+            kfence_pool_sz_kb INTEGER,
+            log_buf_len_kb INTEGER,
+            swiotlb_sz_kb INTEGER,
+            crashkernel_sz_kb INTEGER,
+            remaining_reserved_mem INTEGER,
+            total_kernel_memory INTEGER
+        )""")
         self.conn.commit()
 
     def insert_test_data(self):
@@ -180,6 +202,16 @@ class UtilsResultsTest(unittest.TestCase):
             "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
             (1, 'dev2', 'workload1', 'obj1', 2,3,4,5,6,7,8,9,10,
              11,12,13,14,15,16,17))
+        cursor.execute(
+            "INSERT INTO kernel_bootmem VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (None, '2026-02-05 15:00:00', 1, 1, 'dev1', 'workload1', 1024,
+             2048, 4096, 128, 256, 64, 512, 32, 0, 8192, 16384))
+        cursor.execute(
+            "INSERT INTO kernel_bootmem VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (None, '2026-02-05 15:00:00', 1, 1, 'dev2', 'workload1', 2048,
+             4096, 8192, 256, 512, 128, 1024, 64, 0, 16384, 32768))
 
         self.conn.commit()
 
@@ -202,21 +234,55 @@ class UtilsResultsTest(unittest.TestCase):
     def test_write_all_results(self):
         output_dir = "output"
         os.makedirs(output_dir)
+
         write_all_results(output_dir)
 
-        # Check a few files to see if they are created.
-        self.assertTrue(os.path.exists(
-            os.path.join(output_dir, "ALL_workload1_proc_meminfo.csv")))
-        self.assertTrue(os.path.exists(
-            os.path.join(output_dir, "MEAN_workload1_proc_meminfo.csv")))
-        self.assertTrue(os.path.exists(
-            os.path.join(output_dir, "MEAN_DIFF_workload1_proc_meminfo.csv")))
-        self.assertTrue(os.path.exists(
-            os.path.join(output_dir, "results_summary.txt")))
-        self.assertTrue(os.path.exists(
-            os.path.join(output_dir, "results_summary_DEVICE_TOTALS.csv")))
-        self.assertTrue(os.path.exists(
-            os.path.join(output_dir, "results_summary_PER_PROCESSES.csv")))
+        expected_output_files = [
+            'results_summary.txt',
+            'results_summary_PER_PROCESSES.csv',
+            'results_summary_DEVICE_TOTALS.csv',
+            'MEAN_DIFF_workload1_proc_meminfo.csv',
+            'MEAN_workload1_showmap.csv',
+            'MEAN_workload1_procrank.csv',
+            'MEAN_workload1_dumpsys_meminfo.csv',
+            'MEAN_workload1_proc_meminfo.csv',
+            'ALL_workload1_kernel_bootmem.csv',
+            'ALL_workload1_showmap.csv',
+            'ALL_workload1_procrank.csv',
+            'ALL_workload1_dumpsys_meminfo.csv',
+            'ALL_workload1_proc_meminfo.csv',
+        ]
+        expected_output_files.sort()
+        actual_output_files = os.listdir(output_dir)
+        actual_output_files.sort()
+        self.assertEqual(expected_output_files, actual_output_files)
+
+    def test_write_results_summary_markdown(self):
+        output_dir = "output"
+        os.makedirs(output_dir)
+
+        write_all_results(output_dir)
+
+        results_summary_path = os.path.join(output_dir, "results_summary.txt")
+        self.assertTrue(os.path.exists(results_summary_path))
+        with open(results_summary_path, "r", encoding="UTF-8") as f:
+            actual_summary = f.read().strip()
+
+        # pylint: disable=line-too-long
+        expected_summary = textwrap.dedent("""\
+        | metric        | workload  | dev1 (KB) | dev2 (KB) | dev1 - dev2 (KB) | description                          |
+        | :-------------| :---------| ---------:| ---------:| ----------------:| :------------------------------------|
+        | mem_total_ram | workload1 |    17,434 |    34,818 |          -17,384 | Total RAM. MemTotal + kernel memory. |
+        | mem_total     | workload1 |     1,050 |     2,050 |           -1,000 | Linux Visible memory.                |
+        | mem_used      | workload1 |       550 |     1,050 |             -500 | Estimate. MemTotal - MemAvailable.   |
+        | mem_available | workload1 |       500 |     1,000 |             -500 | Estimate available for new programs. |
+        | mem_free      | workload1 |       500 |     1,000 |             -500 | The sum of LowFree + HighFree.       |
+
+        | workload_name | process_name | dev2_private_dirty | dev1_private_dirty | dev2_private_clean | dev1_private_clean | dev2_pss_total | dev1_pss_total | dev2_shared | dev1_shared |
+        | :-------------| :------------| ------------------:| ------------------:| ------------------:| ------------------:| --------------:| --------------:| -----------:| -----------:|
+        | workload1     | proc1        |                 20 |                 10 |                 20 |                 10 |            200 |            100 |         160 |          80 |""")
+        self.maxDiff = None
+        self.assertMultiLineEqual(expected_summary, actual_summary)
 
 
 if __name__ == "__main__":
