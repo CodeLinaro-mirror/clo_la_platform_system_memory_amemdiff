@@ -32,10 +32,10 @@ class AndroidDeviceTest(unittest.TestCase):
     # pylint: disable=unused-argument
     @patch('android_device.time.sleep')
     @patch('android_device.Adb')
-    def test_reboot_records_dmesg(self, mock_adb, mock_sleep):
-        """Tests that dmesg is recorded after reboot."""
+    def test_reboot_records_logcat(self, mock_adb, mock_sleep):
+        """Tests that logcat is recorded after reboot."""
         mock_adb_instance = mock_adb.return_value
-        dmesg_reboot_output = textwrap.dedent("""\
+        logcat_reboot_output = textwrap.dedent("""\
         [    0.000000] OF: reserved mem: 0x00000000dda10000..0x00000000dda1ffff (64 KiB) nomap non-reusable log_itmon
         [    0.000000] OF: reserved mem: 0x00000000dda20000..0x00000000de01ffff (6144 KiB) nomap non-reusable log_s2d_extract
         [    0.000000] OF: reserved mem: 0x00000000e0000000..0x00000000e37fffff (57344 KiB) nomap non-reusable sec_pt
@@ -43,16 +43,16 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_adb_instance.adb_command.side_effect = [
             MagicMock(returncode=0),
             MagicMock(),
-            MagicMock(stdout=dmesg_reboot_output),
+            MagicMock(stdout=logcat_reboot_output),
         ]
         device = AndroidDevice()
         device.serial = 'test_serial'
 
-        device.record_dmesg_logs()
+        device.record_logcat_logs()
 
-        print(device.post_boot_dmesg_log)
-        print(dmesg_reboot_output)
-        self.assertEqual(device.post_boot_dmesg_log, dmesg_reboot_output)
+        print(device.post_boot_logcat_log)
+        print(logcat_reboot_output)
+        self.assertEqual(device.post_boot_logcat_log, logcat_reboot_output)
 
     @patch("android_device.time.sleep")
     @patch(

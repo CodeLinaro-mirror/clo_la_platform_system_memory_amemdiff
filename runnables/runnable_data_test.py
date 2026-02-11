@@ -43,10 +43,7 @@ class RunnableDataTest(unittest.TestCase):
         for field in fields:
             with self.assertRaises(
                 AssertionError,
-                msg=(
-                    f"'blahblahblah' did not raise "
-                    f"AssertionError when '{field}' was None."
-                )
+                msg=f"AssertionError when '{field}' was None.",
             ):
                 getattr(runnable_data, field)
 
