@@ -99,3 +99,48 @@ sequenceDiagram
     utils_results.py-->>amemdiff.py:
     amemdiff.py-->>User: Prints execution time
 ```
+
+## Missing logcat logs for kernel boot memory
+
+logcat logs are used to pull kernel boot memory details. This approach
+is brittle but requires zero set up on the device. If you get a
+warning that a logcat log stat is missing, you have a few options:
+
+Option 1 - Do Nothing
+
+Kernel boot memory won't affect the userspace memory details. If
+you're okay without knowing the exact device's total RAM size,
+it's okay to leave kernel boot memory details missing from
+the output. It will show 'None' in the output.
+
+Option 2 - Capture Early logcat Logs
+
+Kernel memory logs in logcat occur very early during boot of the
+device. It's likely that the ring buffer is truncating the early
+logcat logs. Below is an example of a logcat log necessary to fetch
+the kernel's carveout memory and as you can see, it starts at
+time 0.
+
+In order to prevent the kernel's ring buffer from truncating the
+logcat log, you can increase the ring buffer size using the
+following command. Just know that this will increase the
+resulting kernel memory footprint.
+
+`adb shell setprop persist.logd.size 4M`
+
+
+   1) Run the command below.
+   2) Check the timestamp. It should start around 0.
+   3) Look for a similar log.
+
+Command:
+```
+adb reboot && adb wait-for-device && adb root && adb shell logcat -b kernel -d
+```
+
+Example log:
+
+```
+01-01 11:11:11.000 0 0 I kfence  : initialized - using 524288 bytes for 63 objects...
+```
+
