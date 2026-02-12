@@ -34,7 +34,7 @@ class UtilsResultsTest(unittest.TestCase):
         # directory.
         self.original_cwd = os.getcwd()
         os.chdir(self.test_dir)
-        self.conn = sqlite3.connect("amemdiff.db")
+        self.conn = sqlite3.connect(":memory:")
         self.create_tables()
         self.insert_test_data()
 
@@ -218,7 +218,9 @@ class UtilsResultsTest(unittest.TestCase):
     def test_write_device_details_file(self):
         output_dir = "output"
         os.makedirs(output_dir)
-        write_device_details_file(output_dir)
+
+        write_device_details_file(output_dir, self.conn)
+
         output_file = os.path.join(output_dir, "device_details.csv")
         self.assertTrue(os.path.exists(output_file))
         with open(output_file, "r", encoding="UTF-8") as f:
@@ -235,7 +237,7 @@ class UtilsResultsTest(unittest.TestCase):
         output_dir = "output"
         os.makedirs(output_dir)
 
-        write_all_results(output_dir)
+        write_all_results(output_dir, self.conn)
 
         expected_output_files = [
             'results_summary.txt',
@@ -261,7 +263,7 @@ class UtilsResultsTest(unittest.TestCase):
         output_dir = "output"
         os.makedirs(output_dir)
 
-        write_all_results(output_dir)
+        write_all_results(output_dir, self.conn)
 
         results_summary_path = os.path.join(output_dir, "results_summary.txt")
         self.assertTrue(os.path.exists(results_summary_path))

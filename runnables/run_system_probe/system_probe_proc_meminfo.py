@@ -75,6 +75,7 @@ class SystemProbeProcMeminfo(SystemProbe):
             workload.name,
             reboot_count,
             probe_sample_count,
+            android_device.database_connection,
         )
 
     def _parse_proc_meminfo(self, proc_meminfo_output: str) -> Dict[str, int]:
@@ -98,7 +99,9 @@ class SystemProbeProcMeminfo(SystemProbe):
         return meminfo_data
 
     def _execute_and_parse_proc_meminfo(
-        self, adb: Adb) -> Dict[str, int] | None:
+        self,
+        adb: Adb,
+    ) -> Dict[str, int] | None:
         """Executes 'adb shell cat /proc/meminfo' and parses the output.
 
         Args:
@@ -124,12 +127,12 @@ class SystemProbeProcMeminfo(SystemProbe):
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
+        database_connection: sqlite3.Connection,
     ) -> None:
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
 
         # Create DB if it doesn't exist
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = database_connection.cursor()
         cursor.execute(
             """\
             CREATE TABLE IF NOT EXISTS proc_meminfo (
@@ -166,5 +169,4 @@ class SystemProbeProcMeminfo(SystemProbe):
             ) VALUES ({insert_into_column_placeholders})
             """
             cursor.execute(sql, row_data)
-        connection.commit()
-        connection.close()
+        database_connection.commit()

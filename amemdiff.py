@@ -180,6 +180,7 @@ def main(args: argparse.Namespace):
     for device_name, serial in args.devices.items():
         android_devices.append(
             AndroidDevice(
+                run_config.database_connection,
                 device_name,
                 serial,
             )
@@ -203,10 +204,12 @@ def main(args: argparse.Namespace):
         "run_config.txt",
         str(run_config),
     )
-    write_all_results(output_directory)
-    write_device_details_file(output_directory)
+    write_all_results(output_directory, run_config.database_connection)
+    write_device_details_file(output_directory, run_config.database_connection)
 
     _print_execution_time(start_time)
+
+    run_config.database_connection.close()
 
 
 if __name__ == "__main__":
