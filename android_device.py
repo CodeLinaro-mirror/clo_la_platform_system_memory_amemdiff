@@ -37,6 +37,7 @@ class AndroidDevice:
 
     def __init__(
         self,
+        database_connection: sqlite3.Connection,
         device_name: str = "",
         serial: str = "",
     ) -> None:
@@ -48,6 +49,7 @@ class AndroidDevice:
         self.build_fingerprint = ""
         self._adb: Optional[Adb] = None
         self.serial = serial
+        self.database_connection = database_connection
         self._record_device_details_in_sqlite_db()
         self.post_boot_logcat_log: Optional[str] = None
 
@@ -84,8 +86,7 @@ class AndroidDevice:
             self.build_fingerprint = ""
 
     def _record_device_details_in_sqlite_db(self):
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = self.database_connection.cursor()
         cursor.execute(
             """\
             CREATE TABLE IF NOT EXISTS device_details (
@@ -111,8 +112,7 @@ class AndroidDevice:
                 self.build_fingerprint,
             ),
         )
-        connection.commit()
-        connection.close()
+        self.database_connection.commit()
 
     def __str__(self) -> str:
         return (

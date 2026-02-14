@@ -81,9 +81,8 @@ class SystemProbeShowmapTest(unittest.TestCase):
             '/apex/com.android.adbd/lib64/libadb_pairing_auth.so',
         )
 
-    @patch('sqlite3.connect')
     @patch('runnables.run_system_probe.system_probe_showmap.datetime')
-    def test_insert_data_into_db(self, mock_datetime, mock_connect):
+    def test_insert_data_into_db(self, mock_datetime):
         probe = SystemProbeShowmap()
         # The code does datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
         mock_datetime.now.return_value.strftime.return_value = (
@@ -92,7 +91,6 @@ class SystemProbeShowmapTest(unittest.TestCase):
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
-        mock_connect.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
 
         parsed_data = {
@@ -111,12 +109,11 @@ class SystemProbeShowmapTest(unittest.TestCase):
             parsed_data=parsed_data,
             workload_name="test_workload",
             reboot_count=1,
-            probe_sample_count=2
+            probe_sample_count=2,
+            database_connection=mock_conn,
         )
 
-        mock_connect.assert_called_with("amemdiff.db")
         mock_conn.commit.assert_called_once()
-        mock_conn.close.assert_called_once()
 
         # Check that cursor.execute was called.
         # It's called twice: once for CREATE TABLE and once for INSERT INTO.
