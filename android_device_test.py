@@ -1,37 +1,46 @@
 import unittest
 import textwrap
+import sqlite3
 from unittest.mock import patch, MagicMock, call
 
 from android_device import AndroidDevice
 from run_config import RunConfig
 
 class AndroidDeviceTest(unittest.TestCase):
+    def setUp(self):
+        self.db_connection = sqlite3.connect(":memory:")
 
-    @patch('android_device.Adb')
+    def tearDown(self):
+        self.db_connection.close()
+
+    @patch("android_device.Adb")
     def test_serial_setter_and_page_size(self, mock_adb):
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.adb_command.side_effect = [
-            MagicMock(stdout='16384\n'),
-            MagicMock(stdout='test_fingerprint\n'),
+            MagicMock(stdout="16384\n"),
+            MagicMock(stdout="test_fingerprint\n"),
         ]
 
-        device = AndroidDevice()
-        device.serial = 'test_serial'
+        device = AndroidDevice(
+            database_connection=self.db_connection,
+            serial="test_serial",
+            device_name="test_device_name",
+        )
 
-        self.assertEqual(device.serial, 'test_serial')
+        self.assertEqual(device.serial, "test_serial")
         self.assertEqual(device.page_size, 16384)
-        self.assertEqual(device.build_fingerprint, 'test_fingerprint')
+        self.assertEqual(device.build_fingerprint, "test_fingerprint")
 
-        mock_adb.assert_called_once_with('test_serial')
+        mock_adb.assert_called_once_with("test_serial")
         expected_calls = [
-            call(['shell', 'getconf', 'PAGESIZE']),
-            call(['shell', 'getprop', 'ro.build.fingerprint']),
+            call(["shell", "getconf", "PAGESIZE"]),
+            call(["shell", "getprop", "ro.build.fingerprint"]),
         ]
         mock_adb_instance.adb_command.assert_has_calls(expected_calls)
 
     # pylint: disable=unused-argument
-    @patch('android_device.time.sleep')
-    @patch('android_device.Adb')
+    @patch("android_device.time.sleep")
+    @patch("android_device.Adb")
     def test_reboot_records_logcat(self, mock_adb, mock_sleep):
         """Tests that logcat is recorded after reboot."""
         mock_adb_instance = mock_adb.return_value
@@ -41,17 +50,18 @@ class AndroidDeviceTest(unittest.TestCase):
         [    0.000000] OF: reserved mem: 0x00000000e0000000..0x00000000e37fffff (57344 KiB) nomap non-reusable sec_pt
         """)
         mock_adb_instance.adb_command.side_effect = [
-            MagicMock(returncode=0),
-            MagicMock(),
+            MagicMock(stdout="16384\n"),
+            MagicMock(stdout="some.test.build.fingerprint"),
             MagicMock(stdout=logcat_reboot_output),
         ]
-        device = AndroidDevice()
-        device.serial = 'test_serial'
+        device = AndroidDevice(
+            database_connection=self.db_connection,
+            serial="test_serial",
+            device_name="test_device_name",
+        )
 
         device.record_logcat_logs()
 
-        print(device.post_boot_logcat_log)
-        print(logcat_reboot_output)
         self.assertEqual(device.post_boot_logcat_log, logcat_reboot_output)
 
     @patch("android_device.time.sleep")
@@ -75,15 +85,18 @@ class AndroidDeviceTest(unittest.TestCase):
     ):
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.adb_command.side_effect = [
-            MagicMock(stdout='16384\n'),
-            MagicMock(stdout='test_fingerprint\n'),
+            MagicMock(stdout="16384\n"),
+            MagicMock(stdout="test_fingerprint\n"),
             MagicMock(), # for reboot
             MagicMock(), # for wait-for-device
             MagicMock(), # for adb root
             MagicMock(), # for wait-for-device
         ]
         device = AndroidDevice(
-            serial="test_serial", device_name="test_device_name")
+            database_connection=self.db_connection,
+            serial="test_serial",
+            device_name="test_device_name",
+        )
         run_config = RunConfig(
             workloads=[],
             runs_per_workload=1,
@@ -91,6 +104,7 @@ class AndroidDeviceTest(unittest.TestCase):
             device_configs=[],
             num_reboots=1,
             cli_flags=MagicMock(),
+            database_connection=self.db_connection,
         )
 
         device.fetch_and_store_memory_data(run_config)
@@ -100,32 +114,29 @@ class AndroidDeviceTest(unittest.TestCase):
         self.assertEqual(mock_adb_instance.root.call_count, 2)
     # pylint: enable=unused-argument
 
-    @patch('android_device.sqlite3.connect')
-    @patch('android_device.Adb')
+    @patch("android_device.Adb")
     def test_record_device_details_in_sqlite_db(
         self,
-        mock_adb, mock_sqlite_connect,
+        mock_adb
     ):
         """Tests that device details are correctly written to the SQLite DB."""
-        # Arrange
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.adb_command.side_effect = [
-            MagicMock(stdout='4096\n'),
-            MagicMock(stdout='test_fingerprint\n'),
+            MagicMock(stdout="4096\n"),
+            MagicMock(stdout="test_fingerprint\n"),
         ]
 
         mock_connection = MagicMock()
         mock_cursor = MagicMock()
-        mock_sqlite_connect.return_value = mock_connection
         mock_connection.cursor.return_value = mock_cursor
 
-        # Act
-        AndroidDevice(device_name='test_device', serial='test_serial')
+        AndroidDevice(
+            database_connection=mock_connection,
+            serial="test_serial",
+            device_name="test_device_name",
+        )
 
-        # Assert
-        mock_sqlite_connect.assert_called_with('amemdiff.db')
         mock_connection.cursor.assert_called_once()
-
         create_table_call = call(
             """\
             CREATE TABLE IF NOT EXISTS device_details (
@@ -145,12 +156,10 @@ class AndroidDeviceTest(unittest.TestCase):
                 build_fingerprint
             ) VALUES (?, ?, ?, ?)
             """,
-            ('test_device', 'test_serial', 4096, 'test_fingerprint')
+            ("test_device_name", "test_serial", 4096, "test_fingerprint")
         )
-
         mock_cursor.execute.assert_has_calls([create_table_call, insert_call])
         mock_connection.commit.assert_called_once()
-        mock_connection.close.assert_called_once()
 
 
 if __name__ == "__main__":
