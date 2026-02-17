@@ -16,14 +16,7 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
-from statistics import mean
-
-from runnables.run_system_probe.system_probe_procrank import (
-    SystemProbeProcrank, ProcrankData)
-from runnables.run_system_probe.system_probe_interface import ProbeResultConfig
-from runnables.runnable_data import RunnableData
-from android_device import AndroidDevice
-
+from runnables.run_system_probe.system_probe_procrank import SystemProbeProcrank
 
 # pylint: disable=protected-access
 class SystemProbeProcrankTest(unittest.TestCase):
@@ -44,73 +37,71 @@ class SystemProbeProcrankTest(unittest.TestCase):
         self.assertEqual(
             parsed_data['system_server']['cmdline'], "system_server")
         self.assertEqual(parsed_data['system_server']['vss'], 23606448)
+        self.assertEqual(parsed_data['system_server']['rss'], 697936)
+        self.assertEqual(parsed_data['system_server']['pss'], 364611)
+        self.assertEqual(parsed_data['system_server']['uss'], 264944)
+
         self.assertEqual(parsed_data['procrank']['pid'], 4321)
         self.assertEqual(parsed_data['procrank']['cmdline'], "procrank")
+
         self.assertEqual(parsed_data['another_service']['pid'], 111)
         self.assertEqual(parsed_data['another_service']['cmdline'],
                          "another_service")
 
-    @patch('adb.Adb.adb_command')
-    def test_run_analysis(self, mock_adb_command):
-        mock_adb_command.return_value = MagicMock(stdout="""
-  PID       Vss      Rss      Pss      Uss     Swap    PSwap    USwap    ZSwap  cmdline
- 1234  23606448K  697936K  364611K  264944K       0K       0K       0K       0K  system_server
-""")
+    @patch('sqlite3.connect')
+    @patch('runnables.run_system_probe.system_probe_procrank.datetime')
+    def test_insert_data_into_db(self, mock_datetime, mock_connect):
+        # Arrange
         probe = SystemProbeProcrank()
-        runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(
-            "test_serial", "test_device")
-        result = probe._run_analysis(runnable_data)
+        # The code does datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+        mock_datetime.now.return_value.strftime.return_value = (
+            "01_27_2026_120000.123456")
+        expected_timestamp = "01_27_2026_120000.1234"
 
-        self.assertIsInstance(result, ProcrankData)
-        self.assertEqual(len(result.data), 1)
-        self.assertEqual(result.data['system_server']['pid'], 1234)
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_connect.return_value = mock_conn
+        mock_conn.cursor.return_value = mock_cursor
 
-    def test_aggregate_across_all_results(self):
-        device = AndroidDevice("test_serial", "test_device")
-        config = ProbeResultConfig(system_probe_name="SystemProbeProcrank",
-                                   workload_used="test_workload")
+        parsed_data = {
+            "system_server": {
+                "pid": 1234, "vss": 1000, "rss": 500, "pss": 250, "uss": 200,
+                "swap": 10, "pswap": 5, "uswap": 2, "zswap": 1,
+                "cmdline": "system_server"
+            }
+        }
 
-        data1 = ProcrankData(device, config, data={
-            'system_server': {
-                'pid': 1, 'vss': 100, 'rss': 10, 'pss': 1, 'uss': 1,
-                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
-                'cmdline': 'system_server',
-            },
-            'procrank': {
-                'pid': 2, 'vss': 200, 'rss': 20, 'pss': 2, 'uss': 2,
-                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
-                'cmdline': 'procrank',
-            },
-        })
-        data2 = ProcrankData(device, config, data={
-            'system_server': {
-                'pid': 3, 'vss': 150, 'rss': 15, 'pss': 5, 'uss': 5,
-                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
-                'cmdline': 'system_server',
-            },
-            'another_service': {
-                'pid': 4, 'vss': 300, 'rss': 30, 'pss': 3, 'uss': 3,
-                'swap': 0, 'pswap': 0, 'uswap': 0, 'zswap': 0,
-                'cmdline': 'another_service',
-            },
-        })
+        # Act
+        probe._insert_data_into_db(
+            parsed_data=parsed_data,
+            device_name="test_device",
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=2
+        )
 
-        aggregated_result = ProcrankData.aggregate_across_all_results(
-            [data1, data2], mean, 'mean')
-        aggregated_data = aggregated_result.data
+        # Assert
+        mock_connect.assert_called_with("amemdiff.db")
+        mock_conn.commit.assert_called_once()
+        mock_conn.close.assert_called_once()
 
-        self.assertEqual(len(aggregated_data), 3)
-        self.assertEqual(aggregated_data['another_service']['cmdline'],
-                         'another_service')
-        self.assertEqual(aggregated_data['another_service']['vss'], 300)
-        self.assertEqual(aggregated_data['procrank']['cmdline'], 'procrank')
-        self.assertEqual(aggregated_data['procrank']['vss'], 200)
-        self.assertEqual(aggregated_data['system_server']['cmdline'],
-                         'system_server')
-        self.assertEqual(aggregated_data['system_server']['vss'], 125)
-        self.assertEqual(aggregated_data['system_server']['rss'], 12)
+        # CREATE TABLE and INSERT INTO
+        self.assertGreaterEqual(mock_cursor.execute.call_count, 2)
 
+        # Verify last INSERT call
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        sql_query = insert_call[0][0]
+        row_data = insert_call[0][1]
+
+        self.assertIn("INSERT INTO procrank", sql_query)
+        self.assertEqual(row_data, (
+            expected_timestamp,
+            1, 2,
+            "test_device",
+            "test_workload",
+            "system_server",
+            1234, 1000, 500, 250, 200, 10, 5, 2, 1
+        ))
 
 if __name__ == '__main__':
     unittest.main()

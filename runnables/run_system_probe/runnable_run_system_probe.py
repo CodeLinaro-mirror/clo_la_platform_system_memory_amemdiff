@@ -20,9 +20,7 @@ from runnables.runnable_data import RunnableData
 def process(runnable_data: RunnableData):
     """Runnable to run system probes set in the run config."""
     for system_probe in runnable_data.run_config_not_null.system_probes:
-
-        result = system_probe.run_analysis(
-            runnable_data)
+        result = system_probe.record_probe_data(runnable_data)
         if result is not None:
             runnable_data.result = result
             runnable_data.results_all.append(result)

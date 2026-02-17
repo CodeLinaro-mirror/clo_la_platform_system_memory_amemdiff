@@ -23,8 +23,24 @@ python_library_host {
     srcs: [
         "**/*.py",
     ],
-    exclude_srcs: ["**/*_test.py"],
+    libs: [
+        "py-jinja",
+        "py-markupsafe",
+    ],
+    exclude_srcs: [
+        "**/*_test.py",
+        "amemdiff.py",
+    ],
     visibility: [":__subpackages__"],
+}
+
+python_binary_host {
+    name: "amemdiff",
+    main: "amemdiff.py",
+    srcs: [
+        "amemdiff.py",
+    ],
+    libs: ["amemdiff_lib"],
 }
 
 python_test_host {
@@ -68,15 +84,84 @@ python_test_host {
     main: "amemdiff_test.py",
     srcs: [
         "amemdiff_test.py",
+        "amemdiff.py",
     ],
     libs: ["amemdiff_lib"],
 }
 
 python_test_host {
-    name: "amemdiff_utils_results_summary_test",
-    main: "utils_results_summary_test.py",
+    name: "runnable_workload_stead_state_test",
+    main: "runnables/run_workload/workloads/steady_state_workload_test.py",
     srcs: [
-        "utils_results_summary_test.py",
+        "runnables/run_workload/workloads/steady_state_workload_test.py",
     ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_utils_test",
+    main: "utils_test.py",
+    srcs: ["utils_test.py"],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_system_probe_dumpsys_meminfo_test",
+    main: "runnables/run_system_probe/system_probe_dumpsys_meminfo_test.py",
+    srcs: [
+        "runnables/run_system_probe/system_probe_dumpsys_meminfo_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_system_probe_proc_meminfo_test",
+    main: "runnables/run_system_probe/system_probe_proc_meminfo_test.py",
+    srcs: [
+        "runnables/run_system_probe/system_probe_proc_meminfo_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_system_probe_procrank_test",
+    main: "runnables/run_system_probe/system_probe_procrank_test.py",
+    srcs: [
+        "runnables/run_system_probe/system_probe_procrank_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_system_probe_showmap_test",
+    main: "runnables/run_system_probe/system_probe_showmap_test.py",
+    srcs: [
+        "runnables/run_system_probe/system_probe_showmap_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_runnable_prompt_device_serial_test",
+    main: "runnables/prompt_device_serial/runnable_prompt_device_serial_test.py",
+    srcs: [
+        "runnables/prompt_device_serial/runnable_prompt_device_serial_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_runnable_apply_device_configs_test",
+    main: "runnables/apply_device_configs/runnable_apply_device_configs_test.py",
+    srcs: [
+        "runnables/apply_device_configs/runnable_apply_device_configs_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_utils_results_test",
+    main: "utils_results_test.py",
+    srcs: ["utils_results_test.py"],
     libs: ["amemdiff_lib"],
 }
