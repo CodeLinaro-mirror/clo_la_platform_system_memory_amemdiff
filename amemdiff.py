@@ -19,6 +19,7 @@ import argparse
 import datetime
 import os
 import time
+import sys
 from typing import Dict
 
 from android_device import AndroidDevice
@@ -176,6 +177,12 @@ def main(args: argparse.Namespace):
     run_config = get_run_config(args)
 
     # Init Android devices.
+    if len(args.devices) != 2:
+        sys.exit(
+            f"{len(args.devices)} device(s) found. Please specify "
+            "two devices. E.g., -d=firstDevice/0.0.0.0:1234,"
+            "secondDevice/0.0.0.0:1234."
+        )
     android_devices = []
     for device_name, serial in args.devices.items():
         android_devices.append(
