@@ -130,5 +130,37 @@ class SystemProbeShowmapTest(unittest.TestCase):
             100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
         ))
 
+    def test_insert_data_into_db_sanitizes_device_name(self):
+        # Arrange
+        probe = SystemProbeShowmap()
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        # Act
+        probe._insert_data_into_db(
+            device_name="test device",
+            parsed_data={
+                "a": {
+                    "virtual_size": 0, "RSS": 0, "PSS": 0,
+                    "shared_clean": 0, "shared_dirty": 0,
+                    "private_clean": 0, "private_dirty": 0, "swap": 0,
+                    "swapPSS": 0, "Anon_HugePages": 0,
+                    "Shmem_PmdMapped": 0, "File_PmdMapped": 0,
+                    "Shared_Hugetlb": 0, "Private_Hugetlb": 0,
+                    "Locked": 0, "object_count": 0
+                }
+            },
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=1,
+            database_connection=mock_conn,
+        )
+
+        # Assert
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        row_data = insert_call[0][1]
+        self.assertIn("test_device", row_data)
+
 if __name__ == '__main__':
     unittest.main()

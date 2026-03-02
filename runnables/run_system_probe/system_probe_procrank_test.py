@@ -100,5 +100,32 @@ class SystemProbeProcrankTest(unittest.TestCase):
             1234, 1000, 500, 250, 200, 10, 5, 2, 1
         ))
 
+    def test_insert_data_into_db_sanitizes_device_name(self):
+        # Arrange
+        probe = SystemProbeProcrank()
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        # Act
+        probe._insert_data_into_db(
+            parsed_data={
+                "a": {
+                    "pid": 0, "vss": 0, "rss": 0, "pss": 0, "uss": 0,
+                    "swap": 0, "pswap": 0, "uswap": 0, "zswap": 0
+                }
+            },
+            device_name="test device",
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=1,
+            database_connection=mock_conn,
+        )
+
+        # Assert
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        row_data = insert_call[0][1]
+        self.assertIn("test_device", row_data)
+
 if __name__ == '__main__':
     unittest.main()
