@@ -208,7 +208,6 @@ def _write_aggregate_showmap(
     # Query and aggregate.
     cursor.execute("""\
     SELECT
-      timestamp,
       device_name,
       workload_name,
       object_name,
@@ -230,7 +229,6 @@ def _write_aggregate_showmap(
       AVG(object_count)
     FROM showmap
     GROUP BY
-      timestamp,
       device_name,
       workload_name,
       object_name
