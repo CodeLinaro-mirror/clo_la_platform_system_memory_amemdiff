@@ -222,6 +222,7 @@ class SystemProbeShowmap(SystemProbe):
         database_connection: sqlite3.Connection,
     ):
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+        device_name = device_name.replace(' ', '_')
 
         # Create DB if it doesn't exist
         cursor = database_connection.cursor()
