@@ -65,6 +65,7 @@ def write_all_results(
 
     # Aggregate diffs across devices.
     _write_aggregate_diffs_proc_meminfo(output_directory, database_connection)
+    _write_aggregate_diffs_procrank(output_directory, database_connection)
     _write_aggregate_diffs_showmap(output_directory, database_connection)
 
     # Memory overview/summary.
@@ -311,6 +312,128 @@ def _write_aggregate_diffs_proc_meminfo(
         (
             f"MEAN_DIFF_{rows[0][headers.index('workload_name')]}_"
             "proc_meminfo.csv"
+        )
+    )
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+
+def _write_aggregate_diffs_procrank(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
+) -> None:
+    """Aggregates and diffs procrank data across devices."""
+    cursor = database_connection.cursor()
+
+    # Query device names.
+    cursor.execute("""\
+    SELECT device_name
+    FROM procrank
+    GROUP BY device_name
+    ORDER BY device_name ASC
+    """)
+    device_names = [d[0] for d in cursor.fetchall()]
+    if len(device_names) != 2:
+        print(
+            "WARNING. procrank diff abort. More than two devices "
+            "were found while collecting results."
+        )
+        return
+
+    # Query and aggregate.
+    query = f"""\
+    WITH procrank_aggregate AS (
+      SELECT
+        device_name,
+        workload_name,
+        cmdline,
+        DENSE_RANK() OVER (ORDER BY device_name ASC) AS device_rank,
+        AVG(vss) AS avg_vss,
+        AVG(rss) AS avg_rss,
+        AVG(pss) AS avg_pss,
+        AVG(uss) AS avg_uss,
+        AVG(swap) AS avg_swap,
+        AVG(pswap) AS avg_pswap,
+        AVG(uswap) AS avg_uswap,
+        AVG(zswap) AS avg_zswap
+      FROM procrank
+      GROUP BY
+        device_name,
+        workload_name,
+        cmdline
+    )
+    SELECT
+      workload_name,
+      cmdline,
+      MAX(CASE WHEN device_rank = 2 THEN avg_vss END)
+        AS "{device_names[1]}_vss",
+      MAX(CASE WHEN device_rank = 1 THEN avg_vss END)
+        AS "{device_names[0]}_vss",
+      MAX(CASE WHEN device_rank = 2 THEN avg_vss END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_vss END) AS vss_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_rss END)
+        AS "{device_names[1]}_rss",
+      MAX(CASE WHEN device_rank = 1 THEN avg_rss END)
+        AS "{device_names[0]}_rss",
+      MAX(CASE WHEN device_rank = 2 THEN avg_rss END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_rss END) AS rss_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_pss END)
+        AS "{device_names[1]}_pss",
+      MAX(CASE WHEN device_rank = 1 THEN avg_pss END)
+        AS "{device_names[0]}_pss",
+      MAX(CASE WHEN device_rank = 2 THEN avg_pss END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_pss END) AS pss_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_uss END)
+        AS "{device_names[1]}_uss",
+      MAX(CASE WHEN device_rank = 1 THEN avg_uss END)
+        AS "{device_names[0]}_uss",
+      MAX(CASE WHEN device_rank = 2 THEN avg_uss END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_uss END) AS uss_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_swap END)
+        AS "{device_names[1]}_swap",
+      MAX(CASE WHEN device_rank = 1 THEN avg_swap END)
+        AS "{device_names[0]}_swap",
+      MAX(CASE WHEN device_rank = 2 THEN avg_swap END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_swap END) AS swap_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_pswap END)
+        AS "{device_names[1]}_pswap",
+      MAX(CASE WHEN device_rank = 1 THEN avg_pswap END)
+        AS "{device_names[0]}_pswap",
+      MAX(CASE WHEN device_rank = 2 THEN avg_pswap END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_pswap END) AS pswap_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_uswap END)
+        AS "{device_names[1]}_uswap",
+      MAX(CASE WHEN device_rank = 1 THEN avg_uswap END)
+        AS "{device_names[0]}_uswap",
+      MAX(CASE WHEN device_rank = 2 THEN avg_uswap END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_uswap END) AS uswap_diff,
+      MAX(CASE WHEN device_rank = 2 THEN avg_zswap END)
+        AS "{device_names[1]}_zswap",
+      MAX(CASE WHEN device_rank = 1 THEN avg_zswap END)
+        AS "{device_names[0]}_zswap",
+      MAX(CASE WHEN device_rank = 2 THEN avg_zswap END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_zswap END) AS zswap_diff
+    FROM procrank_aggregate
+    GROUP BY
+      workload_name,
+      cmdline
+    ORDER BY pss_diff DESC
+    """
+    cursor.execute(query)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+
+    if not rows:
+        return
+
+    # Write data.
+    output_file = os.path.join(
+        output_directory,
+        (
+            f"MEAN_DIFF_{rows[0][headers.index('workload_name')]}_"
+            "procrank.csv"
         )
     )
     with open(output_file, "w", newline="", encoding="utf-8") as f:

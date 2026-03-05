@@ -243,6 +243,7 @@ class UtilsResultsTest(unittest.TestCase):
             "results_summary.txt",
             "results_summary_PER_PROCESSES.csv",
             "results_summary_DEVICE_TOTALS.csv",
+            "MEAN_DIFF_workload1_procrank.csv",
             "MEAN_DIFF_workload1_proc_meminfo.csv",
             "MEAN_DIFF_workload1_showmap.csv",
             "MEAN_workload1_showmap.csv",
