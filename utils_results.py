@@ -23,15 +23,15 @@ from utils import list_to_markdown_table
 
 PROCESSES_TO_DISPLAY = 7
 TABLE_NAMES = [
-    "proc_meminfo", "dumpsys_meminfo", "procrank", "showmap"
+    "proc_meminfo", "dumpsys_meminfo", "procrank", "showmap", "kernel_bootmem"
 ]
 
 
 def write_device_details_file(
     output_directory: str,
+    database_connection: sqlite3.Connection,
 ) -> None:
-    connection = sqlite3.connect("amemdiff.db")
-    cursor = connection.cursor()
+    cursor = database_connection.cursor()
     cursor.execute("""\
     SELECT
       device_name,
@@ -51,38 +51,36 @@ def write_device_details_file(
 
 def write_all_results(
     output_directory: str,
+    database_connection: sqlite3.Connection,
 ):
     """Write all results to the output directory."""
-    connection = sqlite3.connect("amemdiff.db")
     # All raw results.
-    _write_all_n_runs(output_directory, connection)
+    _write_all_n_runs(output_directory, database_connection)
 
     # Aggregates.
-    _write_aggregate_proc_meminfo(output_directory, connection)
-    _write_aggregate_dumpsys_meminfo(output_directory, connection)
-    _write_aggregate_procrank(output_directory, connection)
-    _write_aggregate_showmap(output_directory, connection)
+    _write_aggregate_proc_meminfo(output_directory, database_connection)
+    _write_aggregate_dumpsys_meminfo(output_directory, database_connection)
+    _write_aggregate_procrank(output_directory, database_connection)
+    _write_aggregate_showmap(output_directory, database_connection)
 
     # Aggregate diffs across devices.
-    _write_aggregate_diffs_proc_meminfo(output_directory, connection)
+    _write_aggregate_diffs_proc_meminfo(output_directory, database_connection)
 
     # Memory overview/summary.
-    _write_results_summary(output_directory, connection)
-
-    connection.close()
+    _write_results_summary(output_directory, database_connection)
 
 
 def _write_aggregate_proc_meminfo(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the proc_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     query = """\
     SELECT
-      device_name, workload_name, metric_name, CAST(AVG(size) AS INT) as avg_size_kb
+      device_name, workload_name, metric_name, CAST(AVG(size) AS INT) AS avg_size_kb
     FROM proc_meminfo
     GROUP BY device_name, workload_name, metric_name
     """
@@ -106,10 +104,10 @@ def _write_aggregate_proc_meminfo(
 
 def _write_aggregate_dumpsys_meminfo(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the dumpsys_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -156,10 +154,10 @@ def _write_aggregate_dumpsys_meminfo(
 
 def _write_aggregate_procrank(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the dumpsys_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -202,10 +200,10 @@ def _write_aggregate_procrank(
 
 def _write_aggregate_showmap(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates data for the dumpsys_meminfo table data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -259,10 +257,10 @@ def _write_aggregate_showmap(
 
 def _write_aggregate_diffs_proc_meminfo(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Aggregates and diffs /proc/meminfo data across devices."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     # Query and aggregate.
     cursor.execute("""\
@@ -278,14 +276,14 @@ def _write_aggregate_diffs_proc_meminfo(
         device_name,
         workload_name,
         metric_name,
-        AVG(size) as avg_size_kb,
-        DENSE_RANK() OVER (ORDER BY device_name) as device_rank
+        AVG(size) AS avg_size_kb,
+        DENSE_RANK() OVER (ORDER BY device_name) AS device_rank
       FROM proc_meminfo
       GROUP BY
         device_name,
         workload_name,
         metric_name
-    ) as subquery
+    ) AS subquery
     GROUP BY
       workload_name,
       metric_name
@@ -309,10 +307,10 @@ def _write_aggregate_diffs_proc_meminfo(
 
 def _write_all_n_runs(
     output_directory: str,
-    slqite_connection: sqlite3.Connection,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Write all N runs worth of data."""
-    cursor = slqite_connection.cursor()
+    cursor = database_connection.cursor()
 
     for table_name in TABLE_NAMES:
         # Query data.
@@ -384,19 +382,32 @@ def _get_device_totals_summary_data(
         )
         return [], []
 
+    # Query kernel boot memory for each device.
+    kernel_memory = {}
+    for device_name in device_names:
+        cursor.execute(
+            f"""\
+            SELECT total_kernel_memory
+            FROM kernel_bootmem
+            WHERE device_name = '{device_name}'
+            ORDER BY timestamp DESC
+            LIMIT 1
+            """
+        )
+        kernel_memory[device_name] = cursor.fetchall()[0][0]
+
     # Query device memory totals.
     sql = f"""\
-    WITH proc_meminfo_aggregate as (
+    WITH proc_meminfo_aggregate AS (
       SELECT
         device_name,
         workload_name,
         metric_name,
-        CAST(AVG(size) AS INT) as avg_size_kb
+        CAST(AVG(size) AS INT) AS avg_size_kb
       FROM proc_meminfo
       GROUP BY device_name, workload_name, metric_name
-    )
-
-    SELECT
+    ), totals AS (
+      SELECT
         metric_name AS metric,
         workload_name AS workload,
         MAX(CASE WHEN device_name = '{device_names[1]}' THEN avg_size_kb END)
@@ -406,14 +417,51 @@ def _get_device_totals_summary_data(
         MAX(CASE WHEN device_name = '{device_names[1]}' THEN avg_size_kb END) -
         MAX(CASE WHEN device_name = '{device_names[0]}' THEN avg_size_kb END)
           AS "{device_names[1]} - {device_names[0]}"
-    FROM
+      FROM
         proc_meminfo_aggregate
-    WHERE
+      WHERE
         metric_name IN (
           'mem_total', 'mem_used', 'mem_free', 'mem_available', 'mem_used')
-    GROUP BY
+      GROUP BY
         metric_name,
-        workload_name;
+        workload_name
+    ), totals_with_descriptions AS (
+      SELECT
+        metric,
+        workload,
+        "{device_names[0]}",
+        "{device_names[1]}",
+        "{device_names[0]}" - "{device_names[1]}",
+        CASE metric
+            WHEN 'mem_total_ram' THEN 'Total RAM. MemTotal + kernel memory.'
+            WHEN 'mem_total'     THEN 'Linux Visible memory.'
+            WHEN 'mem_available' THEN 'Estimate available for new programs.'
+            WHEN 'mem_free'      THEN 'The sum of LowFree + HighFree.'
+            WHEN 'mem_used'      THEN 'Estimate. MemTotal - MemAvailable.'
+        END AS description
+      FROM totals
+    ), mem_total_ram AS (
+      SELECT
+        'mem_total_ram' AS metric,
+        workload,
+        ("{device_names[0]}" + "{kernel_memory[device_names[0]]}")
+          AS '{device_names[0]} (KB)',
+        ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
+          AS '{device_names[1]} (KB)',
+        ("{device_names[0]}" + "{kernel_memory[device_names[0]]}")
+          - ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
+          AS '{device_names[0]} - {device_names[1]} (KB)',
+        'Total RAM. MemTotal + kernel memory.' AS description
+      FROM totals where metric = 'mem_total'
+    )
+
+
+    SELECT *
+    FROM mem_total_ram
+    UNION
+    SELECT *
+    FROM totals_with_descriptions
+    ORDER BY "{device_names[1]}" DESC
     """
     cursor.execute(sql)
     headers = [description[0] for description in cursor.description]

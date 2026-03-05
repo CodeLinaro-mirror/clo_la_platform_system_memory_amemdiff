@@ -116,9 +116,8 @@ class SystemProbeDumpsysMeminfoTest(unittest.TestCase):
         self.assertEqual(parsed_data["TOTAL"]["pss_total"], 389625)
         self.assertEqual(parsed_data["TOTAL"]["heap_free"], 523416)
 
-    @patch('sqlite3.connect')
     @patch('runnables.run_system_probe.system_probe_dumpsys_meminfo.datetime')
-    def test_insert_data_into_db(self, mock_datetime, mock_connect):
+    def test_insert_data_into_db(self, mock_datetime):
         # Arrange
         probe = SystemProbeDumpsysMeminfo()
         mock_datetime.now.return_value.strftime.return_value = (
@@ -127,7 +126,6 @@ class SystemProbeDumpsysMeminfoTest(unittest.TestCase):
 
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
-        mock_connect.return_value = mock_conn
         mock_conn.cursor.return_value = mock_cursor
 
         all_processes_meminfo = {
@@ -146,13 +144,12 @@ class SystemProbeDumpsysMeminfoTest(unittest.TestCase):
             device_name="test_device",
             workload_name="test_workload",
             reboot_count=1,
-            probe_sample_count=2
+            probe_sample_count=2,
+            database_connection=mock_conn,
         )
 
         # Assert
-        mock_connect.assert_called_with("amemdiff.db")
         mock_conn.commit.assert_called_once()
-        mock_conn.close.assert_called_once()
 
         # CREATE TABLE and INSERT INTO
         self.assertGreaterEqual(mock_cursor.execute.call_count, 2)

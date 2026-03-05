@@ -44,12 +44,12 @@ class SystemProbeKernelBootmem(SystemProbe):
             "SystemProbeKernelBootmem",
             "Fetches, parses, and calculates various kernel memory usage.",
         )
-        self.dmesg_log = ""
+        self.logcat_log = ""
         self.page_sz_kb = 0
         self.kernel_meminit_stats = {}
         self._adb = None
 
-    def _get_page_sz_kb(self):
+    def _get_page_sz_kb(self) -> int:
         """Gets the page size in KB."""
         if self.page_sz_kb:
             return self.page_sz_kb
@@ -69,26 +69,31 @@ class SystemProbeKernelBootmem(SystemProbe):
         self.page_sz_kb = page_sz >> 10
         return self.page_sz_kb
 
-    def _get_swiotlb_sz_kb(self):
+    def _get_swiotlb_sz_kb(self) -> int:
         """Gets the SWIOTLB size in KB."""
         match = re.search(
             r"software IO TLB: mapped \[mem (0x[0-9a-f]+)-(0x[0-9a-f]+)\]",
-            self.dmesg_log,
+            self.logcat_log,
         )
         if not match:
             return 0
+
         lower, upper = int(match.group(1), 16), int(match.group(2), 16)
         return (upper - lower) >> 10
 
-    def _get_carveout_total_sz_kb(self):
+    def _get_carveout_total_sz_kb(self) -> int:
         """Gets the total size of carveouts in KB."""
         carveout_lines = re.findall(
             r"OF: reserved mem:.* non-reusable.*\((\d+) KiB\)",
-            self.dmesg_log,
+            self.logcat_log,
         )
+
+        if not carveout_lines:
+            return 0
+
         return sum(int(size) for size in carveout_lines)
 
-    def _get_memmap_sz_kb(self):
+    def _get_memmap_sz_kb(self) -> int:
         """Gets the memmap size in KB."""
         vmstat = self._adb.adb_command(["shell", "cat", "/proc/vmstat"]).stdout
         if vmstat:
@@ -102,94 +107,99 @@ class SystemProbeKernelBootmem(SystemProbe):
         ).stdout
         if not zoneinfo:
             return 0
+
         present_pages = re.findall(r"present\s+(\d+)", zoneinfo)
         total_present_pages = sum(int(pages) for pages in present_pages)
         struct_page_sz_bytes = 64
         return (total_present_pages * struct_page_sz_bytes) >> 10
 
-    def _get_early_large_system_hash_sz_kb(self):
+    def _get_early_large_system_hash_sz_kb(self) -> int:
         """Gets the size of early large system hash tables in KB."""
         hashes = ["Dentry cache", "Inode-cache", "stackdepot", "PV qpspinlock"]
         total_size_kb = 0
         for item in hashes:
             match = re.search(
                 f"{item} hash table entries.*: (\d+) bytes",
-                self.dmesg_log,
+                self.logcat_log,
             )
-            if match:
-                total_size_kb += int(match.group(1)) >> 10
+            if not match:
+                return 0
+
+            total_size_kb += int(match.group(1)) >> 10
+
         return total_size_kb
 
-    def _get_nr_cpus(self):
+    def _get_nr_cpus(self) -> int:
         """Gets the number of CPUs."""
         nproc = self._adb.adb_command(["shell", "nproc", "--all"]).stdout
         return int(nproc) if nproc and nproc.isdigit() else 0
 
-    def _get_early_pcpu_sz_kb(self):
+    def _get_early_pcpu_sz_kb(self) -> int:
         """Gets the early per-cpu allocation size in KB."""
-        match = re.search(r"percpu: Embedded (\d+) pages/cpu", self.dmesg_log)
+        match = re.search(r"percpu: Embedded (\d+) pages/cpu", self.logcat_log)
         if not match:
             return 0
+
         pages_per_cpu = int(match.group(1))
         return pages_per_cpu * self._get_page_sz_kb() * self._get_nr_cpus()
 
-    def _get_kfence_pool_sz_kb(self):
+    def _get_kfence_pool_sz_kb(self) -> int:
         """Gets the KFENCE pool size in KB."""
         match = re.search(
             r"kfence: initialized - using (\d+) bytes",
-            self.dmesg_log,
+            self.logcat_log,
         )
-        return int(match.group(1)) >> 10 if match else 0
+        if not match:
+            return 0
 
-    def _get_log_buf_len_kb(self):
+        return int(match.group(1)) >> 10
+
+    def _get_log_buf_len_kb(self) -> int:
         """Gets the log buffer length in KB."""
         # New format (6.13+)
         match = re.search(
             r"log buffer data \+ meta data:.* (\d+) bytes",
-            self.dmesg_log,
+            self.logcat_log,
         )
         if match:
             return int(match.group(1)) >> 10
         # Older format
-        match = re.search(r"log_buf_len: (\d+) bytes", self.dmesg_log)
-        if match:
-            return int(match.group(1)) >> 10
-        return 0
+        match = re.search(r"log_buf_len: (\d+) bytes", self.logcat_log)
+        if not match:
+            return 0
 
-    def _get_ramdisk_sz_kb(self):
+        return int(match.group(1)) >> 10
+
+    def _get_ramdisk_sz_kb(self) -> int:
         """Gets the ramdisk size in KB."""
-        match = re.search(r"Freeing initrd memory: (\d+)K", self.dmesg_log)
-        if match:
-            return int(match.group(1))
-        print("Unable to calculate ramdisk size from dmesg", file=sys.stderr)
-        return 0
+        match = re.search(r"Freeing initrd memory: (\d+)K", self.logcat_log)
+        if not match:
+            return 0
 
-    def _get_crashkernel_sz_kb(self):
+        return int(match.group(1))
+
+    def _get_crashkernel_sz_kb(self) -> int:
         """Gets the crashkernel size in KB."""
         match = re.search(
             r"crashkernel reserved: (0x[0-9a-f]+) - (0x[0-9a-f]+)",
-            self.dmesg_log,
+            self.logcat_log,
         )
         if not match:
             return 0
+
         lower, upper = int(match.group(1), 16), int(match.group(2), 16)
         return (upper - lower) >> 10
 
-    def _get_kernel_meminit_stat(self, stat_name):
+    def _get_kernel_meminit_stat(self, stat_name) -> int:
         """Gets a specific memory init statistic."""
         if not self.kernel_meminit_stats:
             match = re.search(
                 r"(\d+)K kernel code, (\d+)K rwdata, (\d+)K rodata, "
                 r"(\d+)K init, (\d+)K bss, (\d+)K reserved",
-                self.dmesg_log,
+                self.logcat_log,
             )
             if not match:
-                print(
-                    "Cannot compute kernel bootmem statistics without mem "
-                    "init info",
-                    file=sys.stderr
-                )
-                sys.exit(1)
+                return 0
 
             groups = [int(g) for g in match.groups()]
             self.kernel_meminit_stats = {
@@ -208,7 +218,13 @@ class SystemProbeKernelBootmem(SystemProbe):
     ) -> None:
         """Fetches, parses, and stores kernel memory usage data."""
         self._adb = Adb(android_device.serial)
-        self.dmesg_log = android_device.post_boot_dmesg_log
+        self.logcat_log = android_device.post_boot_logcat_log
+        if not self.logcat_log:
+            print(
+                "WARNING: Unable to fetch kernel memory usage. "
+                "The logcat log was empty. Refer to the README for next steps."
+            )
+            return
 
         kernel_text_sz_kb = self._get_kernel_meminit_stat("text")
         kernel_rwdata_sz_kb = self._get_kernel_meminit_stat("rwdata")
@@ -268,6 +284,7 @@ class SystemProbeKernelBootmem(SystemProbe):
             workload.name,
             reboot_count,
             probe_sample_count,
+            android_device.database_connection,
         )
 
     # pylint: disable=too-many-positional-arguments
@@ -278,12 +295,12 @@ class SystemProbeKernelBootmem(SystemProbe):
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
+        database_connection: sqlite3.Connection,
     ) -> None:
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
 
         # Create DB if it doesn't exist
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = database_connection.cursor()
         cursor.execute(
             """\
             CREATE TABLE IF NOT EXISTS kernel_bootmem (
@@ -347,5 +364,3 @@ class SystemProbeKernelBootmem(SystemProbe):
         ) VALUES ({insert_into_column_placeholders})
         """
         cursor.execute(sql, row_data)
-        connection.commit()
-        connection.close()

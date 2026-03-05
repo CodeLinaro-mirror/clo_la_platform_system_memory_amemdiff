@@ -90,7 +90,7 @@ python_test_host {
 }
 
 python_test_host {
-    name: "runnable_workload_stead_state_test",
+    name: "runnable_workload_steady_state_test",
     main: "runnables/run_workload/workloads/steady_state_workload_test.py",
     srcs: [
         "runnables/run_workload/workloads/steady_state_workload_test.py",

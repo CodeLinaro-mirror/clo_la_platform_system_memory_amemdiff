@@ -37,6 +37,7 @@ class AndroidDevice:
 
     def __init__(
         self,
+        database_connection: sqlite3.Connection,
         device_name: str = "",
         serial: str = "",
     ) -> None:
@@ -48,8 +49,9 @@ class AndroidDevice:
         self.build_fingerprint = ""
         self._adb: Optional[Adb] = None
         self.serial = serial
+        self.database_connection = database_connection
         self._record_device_details_in_sqlite_db()
-        self.post_boot_dmesg_log: Optional[str] = None
+        self.post_boot_logcat_log: Optional[str] = None
 
     @property
     def serial(self) -> str:
@@ -84,8 +86,7 @@ class AndroidDevice:
             self.build_fingerprint = ""
 
     def _record_device_details_in_sqlite_db(self):
-        connection = sqlite3.connect("amemdiff.db")
-        cursor = connection.cursor()
+        cursor = self.database_connection.cursor()
         cursor.execute(
             """\
             CREATE TABLE IF NOT EXISTS device_details (
@@ -111,8 +112,7 @@ class AndroidDevice:
                 self.build_fingerprint,
             ),
         )
-        connection.commit()
-        connection.close()
+        self.database_connection.commit()
 
     def __str__(self) -> str:
         return (
@@ -132,11 +132,11 @@ class AndroidDevice:
         self._adb.adb_command(["reboot"], check=False)
         self._adb.adb_command(["wait-for-device"], check=False)
 
-    def record_dmesg_logs(self) -> None:
-        """Records dmesg logs."""
+    def record_logcat_logs(self) -> None:
+        """Records logcat logs."""
         self._adb.root()
-        self.post_boot_dmesg_log = self._adb.adb_command(
-            ["shell", "dmesg"], check=False,
+        self.post_boot_logcat_log = self._adb.adb_command(
+            ["shell", "logcat", "-b", "kernel", "-d"], check=False,
         ).stdout
 
     def fetch_and_store_memory_data(self, run_config: RunConfig) -> None:
@@ -167,7 +167,7 @@ class AndroidDevice:
             runnable_data.run_config_not_null.num_reboots + 1
         ):
             self.reboot()
-            self.record_dmesg_logs()
+            self.record_logcat_logs()
             time.sleep(300)
 
             runnable_data.reboot_count = reboot_count

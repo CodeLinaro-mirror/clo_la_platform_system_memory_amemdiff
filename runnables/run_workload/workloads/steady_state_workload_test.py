@@ -25,6 +25,7 @@ from android_device import AndroidDevice
 class SteadyStateWorkloadTest(unittest.TestCase):
     def setUp(self):
         self.workload = SteadyStateWorkload()
+        self.mock_db_connection = unittest.mock.MagicMock()
 
     def test_creates_new_process(self):
         self.assertFalse(self.workload.creates_new_process())
@@ -33,7 +34,10 @@ class SteadyStateWorkloadTest(unittest.TestCase):
     def test_run_workload(self, mock_adb):
         """Tests that the workload runs the correct adb commands."""
         runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(serial="test_serial")
+        runnable_data.android_device = AndroidDevice(
+            serial="test_serial",
+            database_connection=self.mock_db_connection,
+        )
 
         # pylint: disable=protected-access
         self.workload._run_workload(runnable_data)
@@ -54,7 +58,10 @@ class SteadyStateWorkloadTest(unittest.TestCase):
     def test_stop_and_close_workload(self, mock_adb):
         """Tests that stopping the workload runs the correct adb commands."""
         runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(serial="test_serial")
+        runnable_data.android_device = AndroidDevice(
+            serial="test_serial",
+            database_connection=self.mock_db_connection,
+        )
 
         self.workload.stop_and_close_workload(runnable_data)
 
