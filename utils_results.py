@@ -163,7 +163,6 @@ def _write_aggregate_procrank(
     # Query and aggregate.
     cursor.execute("""\
     SELECT
-      timestamp,
       device_name,
       workload_name,
       cmdline,
@@ -177,7 +176,6 @@ def _write_aggregate_procrank(
       CAST(AVG(zswap) AS INT) AS avg_zswap
     FROM procrank
     GROUP BY
-      timestamp,
       device_name,
       workload_name,
       cmdline
