@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Copyright (C) 2025 The Android Open Source Project
+# Copyright (C) 2026 The Android Open Source Project
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -15,172 +15,534 @@
 # limitations under the License.
 #
 import csv
-import io
-import itertools
 import os
-from typing import Dict, List
-from collections import defaultdict
-from dataclasses import is_dataclass
-
-from runnables.run_system_probe.system_probe_interface import (
-    SystemProbeResult, ProbeResultConfig
-)
-from utils import make_and_write_file
-from utils_results_summary import (
-    write_results_summary, get_device_aggregates)
-from utils_compute_aggregate_data import aggregate_dictionary_values
+import sqlite3
+from typing import List, Any, Tuple
+from utils import list_to_markdown_table
 
 
 PROCESSES_TO_DISPLAY = 7
+TABLE_NAMES = [
+    "proc_meminfo", "dumpsys_meminfo", "procrank", "showmap", "kernel_bootmem"
+]
+
+
+def write_device_details_file(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
+) -> None:
+    cursor = database_connection.cursor()
+    cursor.execute("""\
+    SELECT
+      device_name,
+      serial,
+      page_size,
+      build_fingerprint
+    FROM device_details
+    """)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+    output_file = os.path.join(output_directory, "device_details.csv")
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
 
 
 def write_all_results(
-        results: List[SystemProbeResult],
-        output_directory: str,
+    output_directory: str,
+    database_connection: sqlite3.Connection,
 ):
     """Write all results to the output directory."""
-    _write_all_n_runs(results, output_directory)
-    _write_aggregates(results, output_directory)
-    _write_intra_device_aggregate_diffs(results, output_directory)
-    _write_device_details_files(results, output_directory)
-    write_results_summary(results, output_directory)
+    # All raw results.
+    _write_all_n_runs(output_directory, database_connection)
+
+    # Aggregates.
+    _write_aggregate_proc_meminfo(output_directory, database_connection)
+    _write_aggregate_dumpsys_meminfo(output_directory, database_connection)
+    _write_aggregate_procrank(output_directory, database_connection)
+    _write_aggregate_showmap(output_directory, database_connection)
+
+    # Aggregate diffs across devices.
+    _write_aggregate_diffs_proc_meminfo(output_directory, database_connection)
+
+    # Memory overview/summary.
+    _write_results_summary(output_directory, database_connection)
 
 
-def _calculate_aggregate_diffs(
-    device_aggregates_dict: Dict[str, Dict[str, SystemProbeResult]]
-) -> List[SystemProbeResult]:
-    """Calculates diffs across device aggregates."""
-    diff_results: List[SystemProbeResult] = []
-    for device_1_name, device_2_name in itertools.permutations(
-        device_aggregates_dict.keys(), 2
-    ):
-        device_1_probes = device_aggregates_dict[device_1_name]
-        device_2_probes = device_aggregates_dict[device_2_name]
-
-        for probe_type in device_1_probes.keys() & device_2_probes.keys():
-            result1 = device_1_probes[probe_type]
-            result2 = device_2_probes[probe_type]
-
-            # result1 - result2
-            diff_data = aggregate_dictionary_values(
-                [result1.data, result2.data],
-                lambda x: x[0] - x[1],
-            )
-
-            new_config = ProbeResultConfig(
-                system_probe_name=(
-                    f"{result1.probe_result_config.system_probe_name}_diff"),
-                workload_used=result1.probe_result_config.workload_used,
-                is_aggregate=True
-            )
-
-            diff_result = type(result1)(
-                android_device=result1.android_device, # Use device 1 for naming
-                probe_result_config=new_config,
-                data=diff_data
-            )
-            diff_results.append(diff_result)
-    return diff_results
-
-
-def _write_intra_device_aggregate_diffs(
-      results: List[SystemProbeResult],
-      output_directory: str,
+def _write_aggregate_proc_meminfo(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
 ) -> None:
-    """Write diffs between device aggregates."""
-    device_aggregates_dict: Dict[str, Dict[str, SystemProbeResult]] = (
-        get_device_aggregates(results)
-    )
-    for diff_result in _calculate_aggregate_diffs(device_aggregates_dict):
-        diff_result.write_out(output_directory)
+    """Aggregates data for the proc_meminfo table data."""
+    cursor = database_connection.cursor()
 
+    # Query and aggregate.
+    query = """\
+    SELECT
+      device_name, workload_name, metric_name, CAST(AVG(size) AS INT) AS avg_size_kb
+    FROM proc_meminfo
+    GROUP BY device_name, workload_name, metric_name
+    """
+    cursor.execute(query)
+    rows = cursor.fetchall()
+    headers = [description[0] for description in cursor.description]
 
-def _write_aggregates(
-      results: List[SystemProbeResult],
-      output_directory: str,
-) -> None:
-    """Write the aggregate data across N runs."""
-    for result in results:
-        if not result.probe_result_config.is_aggregate:
-            continue
-        result.write_out(output_directory)
-
-
-def _group_non_aggregate_results(
-    results: List[SystemProbeResult]
-) -> Dict[tuple, List[SystemProbeResult]]:
-    """Groups non-aggregate results by (system_probe_type, device_name)."""
-    grouped_results = defaultdict(list)
-    for r in results:
-        if not r.probe_result_config.is_aggregate:
-            key = (type(r), r.android_device.device_name)
-            grouped_results[key].append(r)
-    return grouped_results
-
-
-def _convert_results_to_csv(filtered_results: List[SystemProbeResult]) -> str:
-    """Converts a list of results to a CSV string."""
-    data_by_key = defaultdict(list)
-    for result in filtered_results:
-        if is_dataclass(result.data):
-            data_by_key[result.data.__class__.__name__].append(result)
-        else:
-            for key in result.data.keys():
-                data_by_key[key].append(result)
-
-    output = io.StringIO()
-    fieldnames = ["name"] + [
-        f"device{r.android_device.device_name}_{i}"
-        for i, r in enumerate(filtered_results)
-    ]
-    writer = csv.DictWriter(output, fieldnames=fieldnames)
-    writer.writeheader()
-
-    for row_key, row_values in data_by_key.items():
-        row = {"name": row_key}
-        row.update(
-            {
-                f"device{r.android_device.device_name}_{i}": (
-                    r.data if is_dataclass(r.data) else r.data[row_key]
-                )
-                for i, r in enumerate(row_values)
-            }
+    # Write data.
+    output_file = os.path.join(
+        output_directory,
+        (
+            f"MEAN_{rows[0][headers.index('workload_name')]}_"
+            "proc_meminfo.csv"
         )
-        writer.writerow(row)
-    return output.getvalue()
+    )
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+
+def _write_aggregate_dumpsys_meminfo(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
+) -> None:
+    """Aggregates data for the dumpsys_meminfo table data."""
+    cursor = database_connection.cursor()
+
+    # Query and aggregate.
+    cursor.execute("""\
+    SELECT
+      timestamp,
+      device_name,
+      workload_name,
+      process_name,
+      memory_type,
+      CAST(AVG(pss_total) AS INT) AS avg_pss_total,
+      CAST(AVG(private_dirty) AS INT) AS avg_private_dirty,
+      CAST(AVG(private_clean) AS INT) AS avg_private_clean,
+      CAST(AVG(swap_dirty) AS INT) AS avg_swap_dirty,
+      CAST(AVG(rss_total) AS INT) AS avg_rss_total,
+      CAST(AVG(heap_size) AS INT) AS avg_heap_size,
+      CAST(AVG(heap_alloc) AS INT) AS avg_heap_alloc,
+      CAST(AVG(heap_free) AS INT) AS avg_heap_free
+    FROM dumpsys_meminfo
+    GROUP BY
+      timestamp,
+      device_name,
+      workload_name,
+      process_name,
+      memory_type
+    ORDER BY
+      device_name ASC
+    """)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+
+    # Write data.
+    output_file = os.path.join(
+        output_directory,
+        (
+            f"MEAN_{rows[0][headers.index('workload_name')]}_"
+            "dumpsys_meminfo.csv"
+        )
+    )
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+
+def _write_aggregate_procrank(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
+) -> None:
+    """Aggregates data for the dumpsys_meminfo table data."""
+    cursor = database_connection.cursor()
+
+    # Query and aggregate.
+    cursor.execute("""\
+    SELECT
+      timestamp,
+      device_name,
+      workload_name,
+      cmdline,
+      CAST(AVG(vss) AS INT) AS avg_vss,
+      CAST(AVG(rss) AS INT) AS avg_rss,
+      CAST(AVG(pss) AS INT) AS avg_pss,
+      CAST(AVG(uss) AS INT) AS avg_uss,
+      CAST(AVG(swap) AS INT) AS avg_swap,
+      CAST(AVG(pswap) AS INT) AS avg_pswap,
+      CAST(AVG(uswap) AS INT) AS avg_uswap,
+      CAST(AVG(zswap) AS INT) AS avg_zswap
+    FROM procrank
+    GROUP BY
+      timestamp,
+      device_name,
+      workload_name,
+      cmdline
+    """)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+
+    # Write data.
+    output_file = os.path.join(
+        output_directory,
+        (
+            f"MEAN_{rows[0][headers.index('workload_name')]}_"
+            "procrank.csv"
+        )
+    )
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+
+def _write_aggregate_showmap(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
+) -> None:
+    """Aggregates data for the dumpsys_meminfo table data."""
+    cursor = database_connection.cursor()
+
+    # Query and aggregate.
+    cursor.execute("""\
+    SELECT
+      timestamp,
+      device_name,
+      workload_name,
+      object_name,
+      AVG(virtual_size),
+      AVG(RSS),
+      AVG(PSS),
+      AVG(shared_clean),
+      AVG(shared_dirty),
+      AVG(private_clean),
+      AVG(private_dirty),
+      AVG(swap),
+      AVG(swapPSS),
+      AVG(Anon_HugePages),
+      AVG(Shmem_PmdMapped),
+      AVG(File_PmdMapped),
+      AVG(Shared_Hugetlb),
+      AVG(Private_Hugetlb),
+      AVG(Locked),
+      AVG(object_count)
+    FROM showmap
+    GROUP BY
+      timestamp,
+      device_name,
+      workload_name,
+      object_name
+    ORDER BY
+      device_name,
+      AVG(PSS) DESC
+    """)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+
+    # Write data.
+    output_file = os.path.join(
+        output_directory,
+        (
+            f"MEAN_{rows[0][headers.index('workload_name')]}_"
+            "showmap.csv"
+        )
+    )
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+
+def _write_aggregate_diffs_proc_meminfo(
+    output_directory: str,
+    database_connection: sqlite3.Connection,
+) -> None:
+    """Aggregates and diffs /proc/meminfo data across devices."""
+    cursor = database_connection.cursor()
+
+    # Query and aggregate.
+    cursor.execute("""\
+    SELECT
+      workload_name,
+      metric_name,
+      MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) AS device_2_size,
+      MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS device_1_size,
+      MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) -
+      MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS size_diff_kb
+    FROM (
+      SELECT
+        device_name,
+        workload_name,
+        metric_name,
+        AVG(size) AS avg_size_kb,
+        DENSE_RANK() OVER (ORDER BY device_name) AS device_rank
+      FROM proc_meminfo
+      GROUP BY
+        device_name,
+        workload_name,
+        metric_name
+    ) AS subquery
+    GROUP BY
+      workload_name,
+      metric_name
+    """)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+
+    # Write data.
+    output_file = os.path.join(
+        output_directory,
+        (
+            f"MEAN_DIFF_{rows[0][headers.index('workload_name')]}_"
+            "proc_meminfo.csv"
+        )
+    )
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
 
 
 def _write_all_n_runs(
-      results: List[SystemProbeResult],
-      output_directory: str,
+    output_directory: str,
+    database_connection: sqlite3.Connection,
 ) -> None:
     """Write all N runs worth of data."""
-    for filtered_results in _group_non_aggregate_results(results).values():
-        if not filtered_results:
-            continue
+    cursor = database_connection.cursor()
 
-        csv_output_str = _convert_results_to_csv(filtered_results)
-        first_result = filtered_results[0]
-        file_name = (
-            f"device_{first_result.android_device.device_name}_"
-            f"{first_result.probe_result_config.workload_used}_"
-            f"{first_result.probe_result_config.system_probe_name}.csv"
+    for table_name in TABLE_NAMES:
+        # Query data.
+        cursor.execute(f"SELECT * FROM {table_name}")
+        headers = [description[0] for description in cursor.description]
+        rows = cursor.fetchall()
+
+        # Write data.
+        output_file = os.path.join(
+            output_directory,
+            (
+                f"ALL_{rows[0][headers.index('workload_name')]}_"
+                f"{table_name}.csv"
+            )
         )
-        make_and_write_file(output_directory, file_name, csv_output_str)
+        with open(output_file, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(headers)
+            writer.writerows(rows)
 
 
-def _write_device_details_files(
-    results: List[SystemProbeResult],
+def _write_results_summary(
     output_directory: str,
+    sqlite_connection: sqlite3.Connection,
 ) -> None:
-    """Writes a file with details for each device."""
-    for device in {result.android_device for result in results}:
-        with open(
-                os.path.join(
-                    output_directory,
-                    f"device_{device.device_name}_details.txt",
-                ),
-                "w",
-                encoding="UTF-8",
-        ) as f:
-            f.write(str(device))
+    # Memory: totals.
+    rows, headers = _get_device_totals_summary_data(sqlite_connection)
+    device_totals_markdown_table = list_to_markdown_table(rows, headers)
+    output_file = os.path.join(
+        output_directory, "results_summary_DEVICE_TOTALS.csv")
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+    # Memory: per-process.
+    rows, headers = _get_per_process_summary_data(sqlite_connection)
+    processes_markdown_table = list_to_markdown_table(rows, headers)
+    output_file = os.path.join(
+        output_directory, "results_summary_PER_PROCESSES.csv")
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        writer.writerows(rows)
+
+    # Markdown file containing all summary data.
+    output_file = os.path.join(output_directory, "results_summary.txt")
+    with open(output_file, "w", newline="", encoding="utf-8") as f:
+        f.write(
+            f"{device_totals_markdown_table}\n\n"
+            f"{processes_markdown_table}"
+        )
+
+
+def _get_device_totals_summary_data(
+    sqlite_connection: sqlite3.Connection,
+) -> Tuple[List[Tuple[Any, ...]], List[Any]]:
+    """Queries memory totals from both devices."""
+    cursor = sqlite_connection.cursor()
+
+    # Query device names.
+    cursor.execute("SELECT device_name FROM proc_meminfo GROUP BY device_name")
+    device_names = [d[0] for d in cursor.fetchall()]
+    if len(device_names) != 2:
+        print(
+            "WARNING. There was an issue calculating memory totals. More than "
+            "two devices were found while collecting results.\n"
+            f"Device names: \n-{'\n-'.join(device_names)}"
+        )
+        return [], []
+
+    # Query kernel boot memory for each device.
+    kernel_memory = {}
+    for device_name in device_names:
+        cursor.execute(
+            f"""\
+            SELECT total_kernel_memory
+            FROM kernel_bootmem
+            WHERE device_name = '{device_name}'
+            ORDER BY timestamp DESC
+            LIMIT 1
+            """
+        )
+        kernel_memory[device_name] = cursor.fetchall()[0][0]
+
+    # Query device memory totals.
+    sql = f"""\
+    WITH proc_meminfo_aggregate AS (
+      SELECT
+        device_name,
+        workload_name,
+        metric_name,
+        CAST(AVG(size) AS INT) AS avg_size_kb
+      FROM proc_meminfo
+      GROUP BY device_name, workload_name, metric_name
+    ), totals AS (
+      SELECT
+        metric_name AS metric,
+        workload_name AS workload,
+        MAX(CASE WHEN device_name = '{device_names[1]}' THEN avg_size_kb END)
+          AS "{device_names[1]}",
+        MAX(CASE WHEN device_name = '{device_names[0]}' THEN avg_size_kb END)
+          AS "{device_names[0]}",
+        MAX(CASE WHEN device_name = '{device_names[1]}' THEN avg_size_kb END) -
+        MAX(CASE WHEN device_name = '{device_names[0]}' THEN avg_size_kb END)
+          AS "{device_names[1]} - {device_names[0]}"
+      FROM
+        proc_meminfo_aggregate
+      WHERE
+        metric_name IN (
+          'mem_total', 'mem_used', 'mem_free', 'mem_available', 'mem_used')
+      GROUP BY
+        metric_name,
+        workload_name
+    ), totals_with_descriptions AS (
+      SELECT
+        metric,
+        workload,
+        "{device_names[0]}",
+        "{device_names[1]}",
+        "{device_names[0]}" - "{device_names[1]}",
+        CASE metric
+            WHEN 'mem_total_ram' THEN 'Total RAM. MemTotal + kernel memory.'
+            WHEN 'mem_total'     THEN 'Linux Visible memory.'
+            WHEN 'mem_available' THEN 'Estimate available for new programs.'
+            WHEN 'mem_free'      THEN 'The sum of LowFree + HighFree.'
+            WHEN 'mem_used'      THEN 'Estimate. MemTotal - MemAvailable.'
+        END AS description
+      FROM totals
+    ), mem_total_ram AS (
+      SELECT
+        'mem_total_ram' AS metric,
+        workload,
+        ("{device_names[0]}" + "{kernel_memory[device_names[0]]}")
+          AS '{device_names[0]} (KB)',
+        ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
+          AS '{device_names[1]} (KB)',
+        ("{device_names[0]}" + "{kernel_memory[device_names[0]]}")
+          - ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
+          AS '{device_names[0]} - {device_names[1]} (KB)',
+        'Total RAM. MemTotal + kernel memory.' AS description
+      FROM totals where metric = 'mem_total'
+    )
+
+
+    SELECT *
+    FROM mem_total_ram
+    UNION
+    SELECT *
+    FROM totals_with_descriptions
+    ORDER BY "{device_names[1]}" DESC
+    """
+    cursor.execute(sql)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+    return rows, headers
+
+
+def _get_per_process_summary_data(
+    sqlite_connection: sqlite3.Connection,
+) -> Tuple[List[Tuple[Any]], List[Any]]:
+    """Queries memory details from the top ten processes."""
+    cursor = sqlite_connection.cursor()
+
+    # Query device names.
+    cursor.execute("SELECT device_name FROM proc_meminfo GROUP BY device_name")
+    device_names = [d[0] for d in cursor.fetchall()]
+    if len(device_names) != 2:
+        print(
+            "WARNING. results_summary.txt abort. More than two devices "
+            "were found while collecting results."
+        )
+        return []
+
+    # Query device memory totals.
+    sql = f"""\
+    WITH dumpsys_aggregate AS (
+    SELECT
+      device_name,
+      workload_name,
+      process_name,
+      memory_type,
+      CAST(AVG(pss_total) AS INT) AS avg_pss_total,
+      CAST(AVG(private_dirty) AS INT) AS avg_private_dirty,
+      CAST(AVG(private_clean) AS INT) AS avg_private_clean,
+      CAST(AVG(swap_dirty) AS INT) AS avg_swap_dirty,
+      CAST(AVG(rss_total) AS INT) AS avg_rss_total,
+      CAST(AVG(heap_size) AS INT) AS avg_heap_size,
+      CAST(AVG(heap_alloc) AS INT) AS avg_heap_alloc,
+      CAST(AVG(heap_free) AS INT) AS avg_heap_free
+    FROM dumpsys_meminfo
+    GROUP BY
+      device_name,
+      workload_name,
+      process_name,
+      memory_type
+    ORDER BY
+      device_name ASC
+    )
+
+    SELECT
+      workload_name,
+      process_name,
+      MAX(CASE WHEN device_name = '{device_names[1]}'
+        THEN avg_private_dirty END)
+        AS "{device_names[1]}_private_dirty",
+      MAX(CASE WHEN device_name = '{device_names[0]}'
+        THEN avg_private_dirty END)
+        AS "{device_names[0]}_private_dirty",
+      MAX(CASE WHEN device_name = '{device_names[1]}'
+        THEN avg_private_clean END)
+        AS "{device_names[1]}_private_clean",
+      MAX(CASE WHEN device_name = '{device_names[0]}'
+        THEN avg_private_clean END)
+        AS "{device_names[0]}_private_clean",
+      MAX(CASE WHEN device_name = '{device_names[1]}'
+        THEN avg_pss_total END)
+        AS "{device_names[1]}_pss_total",
+      MAX(CASE WHEN device_name = '{device_names[0]}'
+        THEN avg_pss_total END)
+        AS "{device_names[0]}_pss_total",
+      MAX(CASE WHEN device_name = '{device_names[1]}'
+        THEN avg_pss_total - (avg_private_clean + avg_private_dirty) END)
+        AS "{device_names[1]}_shared",
+      MAX(CASE WHEN device_name = '{device_names[0]}'
+        THEN avg_pss_total - (avg_private_clean + avg_private_dirty) END)
+        AS "{device_names[0]}_shared"
+    FROM dumpsys_aggregate
+    WHERE memory_type = 'TOTAL'
+    GROUP BY workload_name, process_name;
+    """
+    cursor.execute(sql)
+    headers = [description[0] for description in cursor.description]
+    rows = cursor.fetchall()
+    return rows, headers

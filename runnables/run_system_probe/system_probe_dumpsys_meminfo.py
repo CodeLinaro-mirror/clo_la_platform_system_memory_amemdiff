@@ -15,75 +15,14 @@
 # limitations under the License.
 #
 
-from __future__ import annotations
-import io
-import csv
-from statistics import mean
-
-from typing import Dict, List, Any, Callable, TYPE_CHECKING
-
+from datetime import datetime
+import sqlite3
+from typing import Dict
 from adb import Adb, AdbError
-from runnables.run_system_probe.system_probe_interface import (
-    SystemProbe, SystemProbeResult, ProbeResultConfig)
+from android_device import AndroidDevice
+from runnables.run_system_probe.system_probe_interface import SystemProbe
+from runnables.run_workload.workloads.workload_interface import Workload
 from utils_terminal import TerminalPrintColors
-from utils_compute_aggregate_data import aggregate_dictionary_values
-
-if TYPE_CHECKING:
-    from android_device import AndroidDevice
-    from runnables.runnable_data import RunnableData
-
-
-class DumpsysMeminfoData(SystemProbeResult):
-    """System probe to fetch dumpsys meminfo data."""
-
-    def get_csv_data(self) -> str:
-        """Converts the dumpsys meminfo data into a CSV formatted string."""
-        output = io.StringIO()
-        if not self.data:
-            return ""
-
-        fieldnames = [
-            "pss_total", "private_dirty", "private_clean", "swap_dirty",
-            "rss_total", "heap_size", "heap_alloc", "heap_free"
-        ]
-        fieldnames.insert(0, "process_name")
-        fieldnames.insert(0, "map_name")
-
-        writer = csv.DictWriter(output, fieldnames=fieldnames)
-        writer.writeheader()
-        for process_name, process_entry in self.data.items():
-            for map_name, entry in process_entry.items():
-                row = entry.copy()
-                row["process_name"] = process_name
-                row["map_name"] = map_name
-                writer.writerow(row)
-        return output.getvalue()
-
-    @staticmethod
-    def aggregate_across_all_results(
-        all_results: List[DumpsysMeminfoData],
-        _: Callable[[List[Any]], Any],
-        aggregate_name: str,
-    ) -> SystemProbeResult:
-        """Aggregates data across multiple DumpsysMeminfoData results."""
-
-        average_results = aggregate_dictionary_values(
-            [r.data for r in all_results],
-            mean,
-        )
-
-        return DumpsysMeminfoData(
-            all_results[0].android_device,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=(
-                    f"{all_results[0].probe_result_config.system_probe_name}_"
-                    f"{aggregate_name}"
-                ),
-                workload_used=all_results[0].probe_result_config.workload_used,
-                is_aggregate=True,
-            ),
-            data=average_results,
-        )
 
 
 # pylint: disable=too-few-public-methods
@@ -95,7 +34,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
 
     This system probe is able to run the dumpsys meminfo command,
     parse its output, and place meminfo data into the
-    DumpsysMeminfoData dataclass.
+    database.
     """
 
     def __init__(self) -> None:
@@ -105,11 +44,16 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             "Parses `dumpsys meminfo <pid>` for top processes from procrank.",
         )
 
-    def _run_analysis(
-            self, runnable_data: RunnableData
-    ) -> SystemProbeResult | None:
-        """Runs and parses dumpsys meminfo and returns the results."""
-        adb = Adb(runnable_data.android_device_not_null.serial)
+    # pylint: disable=too-many-locals
+    def _record_probe_data(
+        self,
+        android_device: AndroidDevice,
+        workload: Workload,
+        reboot_count: int,
+        probe_sample_count: int,
+    ) -> None:
+        """Fetches, parses, and stores dumpsys meminfo data."""
+        adb = Adb(android_device.serial)
         try:
             # Procrank is used to fetch PIDs which will feed into the dumpsys
             # meminfo command.
@@ -147,10 +91,10 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             except ValueError:
                 continue
 
-            parsed_output = self._execute_and_parse_dumpsys_meminfo_for_process(
+            parsed_data = self._execute_and_parse_dumpsys_meminfo_for_process(
                 adb, pid, process_name)
-            if parsed_output:
-                all_processes_meminfo[process_name] = parsed_output
+            if parsed_data:
+                all_processes_meminfo[process_name] = parsed_data
 
         if not all_processes_meminfo:
             print(
@@ -160,27 +104,21 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             )
             return None
 
-        return DumpsysMeminfoData(
-            android_device=runnable_data.android_device_not_null,
-            probe_result_config=ProbeResultConfig(
-                system_probe_name=self.name,
-                workload_used=(
-                    runnable_data.workload.name
-                    if runnable_data.workload else None
-                ),
-            ),
-            data=all_processes_meminfo,
+        self._insert_data_into_db(
+            all_processes_meminfo,
+            android_device.device_name,
+            workload.name,
+            reboot_count,
+            probe_sample_count,
+            android_device.database_connection,
         )
-
-    def requires_pid_to_run(self) -> bool:
-        """Whether this system probe requires a PID to run properly."""
-        return False
+        return None
 
     # pylint: disable=too-many-locals, too-many-branches
     def _parse_dumpsys_meminfo(
-            self,
-            dumpsys_output: str
-        ) -> Dict[str, Dict[str, int]]:
+        self,
+        dumpsys_output: str
+    ) -> Dict[str, Dict[str, int]]:
         """Parses the dumpsys meminfo output for a process."""
         entries: Dict[str, Dict[str, int]] = {}
         lines = dumpsys_output.strip().split("\n")
@@ -195,7 +133,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 continue
             if "App Summary" in line:
                 in_app_mem_usage = False
-                break # We are done with the section we care about.
+                break
             if not in_app_mem_usage:
                 continue
 
@@ -257,8 +195,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
         """Executes 'adb shell dumpsys meminfo <pid>' and parses the output."""
         try:
             result = adb.adb_command(["shell", "dumpsys", "meminfo", str(pid)])
-            blah = self._parse_dumpsys_meminfo(result.stdout)
-            return blah
+            return self._parse_dumpsys_meminfo(result.stdout)
         except AdbError as e:
             print(
                 "\n\n========= Issue calling dumpsys meminfo for "
@@ -266,3 +203,81 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 f"error: {e}\n\n"
             )
             return None
+
+    # pylint: disable=too-many-positional-arguments
+    def _insert_data_into_db(
+        self,
+        all_processes_meminfo: Dict[str, Dict[str, int]],
+        device_name: str,
+        workload_name: str,
+        reboot_count: int,
+        probe_sample_count: int,
+        database_connection: sqlite3.Connection,
+    ) -> None:
+        timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+
+        # Create DB if it doesn't exist
+        cursor = database_connection.cursor()
+        cursor.execute(
+            """\
+            CREATE TABLE IF NOT EXISTS dumpsys_meminfo (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                reboot_count INTEGER NOT NULL,
+                probe_sample_count INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                workload_name TEXT,
+                process_name TEXT,
+                memory_type TEXT,
+                pss_total INTEGER,
+                private_dirty INTEGER,
+                private_clean INTEGER,
+                swap_dirty INTEGER,
+                rss_total INTEGER,
+                heap_size INTEGER,
+                heap_alloc INTEGER,
+                heap_free INTEGER
+            )""")
+        for process_name, memory_data in all_processes_meminfo.items():
+            for memory_type, memory_value in memory_data.items():
+                row_data = (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    process_name,
+                    memory_type,
+                    memory_value["pss_total"],
+                    memory_value["private_dirty"],
+                    memory_value["private_clean"],
+                    memory_value["swap_dirty"],
+                    memory_value["rss_total"],
+                    memory_value["heap_size"],
+                    memory_value["heap_alloc"],
+                    memory_value["heap_free"],
+                )
+                insert_into_column_placeholders = (
+                    ", ".join(["?"] * len(row_data))
+                )
+                sql = f"""\
+                INSERT INTO dumpsys_meminfo (
+                  timestamp,
+                  reboot_count,
+                  probe_sample_count,
+                  device_name,
+                  workload_name,
+                  process_name,
+                  memory_type,
+                  pss_total,
+                  private_dirty,
+                  private_clean,
+                  swap_dirty,
+                  rss_total,
+                  heap_size,
+                  heap_alloc,
+                  heap_free
+                ) VALUES ({insert_into_column_placeholders})
+                """
+                cursor.execute(sql, row_data)
+        database_connection.commit()

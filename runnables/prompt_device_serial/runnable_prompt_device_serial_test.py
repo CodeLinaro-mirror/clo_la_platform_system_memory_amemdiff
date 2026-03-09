@@ -15,6 +15,7 @@
 # limitations under the License.
 #
 import unittest
+import sqlite3
 from unittest.mock import patch
 from runnables.prompt_device_serial.runnable_prompt_device_serial import process
 from runnables.runnable_data import RunnableData
@@ -23,6 +24,12 @@ from adb import AdbError
 
 
 class RunnablePromptDeviceSerialTest(unittest.TestCase):
+    def setUp(self):
+        self.db_connection = sqlite3.connect(":memory:")
+
+    def tearDown(self):
+        self.db_connection.close()
+
     @patch("runnables.prompt_device_serial.runnable_prompt_device_serial.Adb")
     @patch(
         "runnables.prompt_device_serial.runnable_prompt_device_serial"
@@ -31,7 +38,10 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
     def test_process_device_already_connected(self, mock_prompt, mock_adb):
         """Tests that the runnable works when a device is already connected."""
         runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(serial="12345")
+        runnable_data.android_device = AndroidDevice(
+            database_connection=self.db_connection,
+            serial="12345"
+        )
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.get_state.return_value = "device"
 
@@ -52,7 +62,10 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
     ):
         """Test serial prompt when no device is connected."""
         runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(serial=None)
+        runnable_data.android_device = AndroidDevice(
+            database_connection=self.db_connection,
+            serial=None
+        )
         mock_prompt.return_value = "54321"
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.get_state.side_effect = ["offline", "device"]
@@ -73,7 +86,10 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
     def test_process_adb_error(self, mock_prompt, mock_adb):
         """Tests that the runnable can handle an AdbError."""
         runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(serial="12345")
+        runnable_data.android_device = AndroidDevice(
+            database_connection=self.db_connection,
+            serial="12345"
+        )
         mock_adb_instance = mock_adb.return_value
         mock_adb_instance.get_state.side_effect = [
             AdbError("some error"), "device"]

@@ -14,23 +14,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+
 import argparse
 import datetime
 import os
 import time
+from typing import Dict
 
-from typing import List, Dict
-from runnables.run_system_probe.system_probe_interface import SystemProbeResult
+from android_device import AndroidDevice
+from run_config import get_run_config
 from runnables.apply_device_configs.device_configs import (
     AVAILABLE_DEVICE_CONFIGS)
-from runnables.run_workload.workloads.available_workloads import (
-    AVAILABLE_WORKLOADS)
 from runnables.run_system_probe.available_system_probes import (
     AVAILABLE_SYSTEM_PROBES)
-from run_config import get_run_config
-from android_device import AndroidDevice
-from utils_results import write_all_results
+from runnables.run_workload.workloads.available_workloads import (
+    AVAILABLE_WORKLOADS)
 from utils import make_and_write_file
+from utils_results import write_all_results, write_device_details_file
 
 
 def _arg_key_value(devices: str) -> Dict[str, str]:
@@ -77,7 +77,7 @@ def _get_parsed_args() -> argparse.Namespace:
 
     parser.add_argument(
         "-dc", "--device-configs",
-        type=lambda s: s.split(','),
+        type=lambda s: s.split(","),
         required=False,
         help=(
             "Comma separated list of chosen device configs. Uses "
@@ -89,7 +89,7 @@ def _get_parsed_args() -> argparse.Namespace:
 
     parser.add_argument(
         "-wl", "--workloads",
-        type=lambda s: s.split(','),
+        type=lambda s: s.split(","),
         required=False,
         help=(
             "Comma separated list of chosen workloads. Uses "
@@ -101,7 +101,7 @@ def _get_parsed_args() -> argparse.Namespace:
 
     parser.add_argument(
         "-sp", "--system-probes",
-        type=lambda s: s.split(','),
+        type=lambda s: s.split(","),
         required=False,
         help=(
             "Comma separated list of chosen system probes. Uses "
@@ -175,11 +175,12 @@ def main(args: argparse.Namespace):
     # Fetch the run configuration.
     run_config = get_run_config(args)
 
-    # Init all Android devices.
+    # Init Android devices.
     android_devices = []
     for device_name, serial in args.devices.items():
         android_devices.append(
             AndroidDevice(
+                run_config.database_connection,
                 device_name,
                 serial,
             )
@@ -189,25 +190,26 @@ def main(args: argparse.Namespace):
         android_devices[1].serial = ""
 
     # Run analysis.
-    all_device_results: List[SystemProbeResult] = []
     for device in android_devices:
-        all_device_results.extend(device.get_results(run_config))
+        device.fetch_and_store_memory_data(run_config)
 
+    # Write results.
     output_directory = os.path.join(
         args.output_directory,
         datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     )
-
-    # Write individual results.
     print("Writing result files...")
     make_and_write_file(
         output_directory,
         "run_config.txt",
         str(run_config),
     )
-    write_all_results(all_device_results, output_directory)
+    write_all_results(output_directory, run_config.database_connection)
+    write_device_details_file(output_directory, run_config.database_connection)
 
     _print_execution_time(start_time)
+
+    run_config.database_connection.close()
 
 
 if __name__ == "__main__":
