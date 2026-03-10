@@ -288,6 +288,49 @@ class UtilsResultsTest(unittest.TestCase):
         self.maxDiff = None
         self.assertMultiLineEqual(expected_summary, actual_summary)
 
+    def test_handles_numeric_device_names(self):
+        output_dir = "output"
+        os.makedirs(output_dir)
+
+        cursor = self.conn.cursor()
+        cursor.execute("DELETE FROM device_details")
+        cursor.execute("DELETE FROM proc_meminfo")
+        cursor.execute("DELETE FROM kernel_bootmem")
+        cursor.execute("INSERT INTO device_details VALUES (?, ?, ?, ?)",
+                       ('4dev', 'ser1', 4096, 'fingerprint1'))
+        cursor.execute("INSERT INTO device_details VALUES (?, ?, ?, ?)",
+                       ('dev2', 'ser2', 4096, 'fingerprint2'))
+
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, '4dev', 'workload1', 'mem_total', 1000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'mem_total', 2000))
+        cursor.execute(
+            "INSERT INTO kernel_bootmem VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (None, '2026-02-05 15:00:00', 1, 1, '4dev', 'workload1', 1024,
+             2048, 4096, 128, 256, 64, 512, 32, 0, 8192, 16384))
+        cursor.execute(
+            "INSERT INTO kernel_bootmem VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (None, '2026-02-05 15:00:00', 1, 1, 'dev2', 'workload1', 2048,
+             4096, 8192, 256, 512, 128, 1024, 64, 0, 16384, 32768))
+        self.conn.commit()
+
+        write_all_results(output_dir, self.conn)
+
+        output_file = os.path.join(
+            output_dir,
+            "MEAN_DIFF_workload1_proc_meminfo.csv",
+        )
+        self.assertTrue(os.path.exists(output_file))
+        with open(output_file, "r", encoding="UTF-8") as f:
+            header = f.readlines()[0].strip()
+            self.assertEqual(
+                header,
+                'workload_name,metric_name,dev2_size,4dev_size,size_diff_kb'
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

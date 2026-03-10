@@ -281,9 +281,9 @@ def _write_aggregate_diffs_proc_meminfo(
       workload_name,
       metric_name,
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END)
-        AS {device_names[1]}_size,
+        AS "{device_names[1]}_size",
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END)
-        AS {device_names[0]}_size,
+        AS "{device_names[0]}_size",
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) -
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS size_diff_kb
     FROM (
