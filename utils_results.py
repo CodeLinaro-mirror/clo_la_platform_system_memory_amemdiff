@@ -773,15 +773,17 @@ def _get_device_totals_summary_data(
           AS '{device_names[1]} - {device_names[0]} (KB)',
         'Total RAM. MemTotal + kernel memory.' AS description
       FROM totals where metric = 'mem_total'
+    ), all_totals AS (
+      SELECT *
+      FROM mem_total_ram
+      UNION
+      SELECT *
+      FROM totals_with_descriptions
     )
 
-
     SELECT *
-    FROM mem_total_ram
-    UNION
-    SELECT *
-    FROM totals_with_descriptions
-    ORDER BY "{device_names[1]}" DESC
+    FROM all_totals
+    ORDER BY workload, "{device_names[1]}" DESC
     """
     cursor.execute(sql)
     headers = [description[0] for description in cursor.description]
