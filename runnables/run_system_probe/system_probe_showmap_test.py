@@ -16,6 +16,7 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
+from adb import AdbError
 from runnables.run_system_probe.system_probe_showmap import SystemProbeShowmap
 
 # pylint: disable=protected-access
@@ -80,6 +81,52 @@ class SystemProbeShowmapTest(unittest.TestCase):
             lib_data['object_name'],
             '/apex/com.android.adbd/lib64/libadb_pairing_auth.so',
         )
+
+    def test_get_process_name_for_showmap_custom_process_exists(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {"showmap_process_name": "my_process"}
+        mock_adb.adb_command.return_value.stdout = "1234"
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+        self.assertEqual(process_name, "my_process")
+        mock_adb.adb_command.assert_called_with(
+            ["shell", "pidof", "my_process"]
+        )
+
+    def test_get_process_name_for_showmap_custom_process_does_not_exist(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {"showmap_process_name": "non_existent"}
+        mock_adb.adb_command.return_value.stdout = ""
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+
+        self.assertEqual(process_name, "system_server")
+        mock_adb.adb_command.assert_called_with(
+            ["shell", "pidof", "non_existent"])
+
+    def test_get_process_name_for_showmap_pidof_fails(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {"showmap_process_name": "error_process"}
+        mock_adb.adb_command.side_effect = AdbError("command failed")
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+
+        self.assertEqual(process_name, "system_server")
+        mock_adb.adb_command.assert_called_with(
+            ["shell", "pidof", "error_process"])
+
+    def test_get_process_name_for_showmap_no_custom_process(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {}
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+
+        self.assertEqual(process_name, "system_server")
+        mock_adb.adb_command.assert_not_called()
 
     @patch('runnables.run_system_probe.system_probe_showmap.datetime')
     def test_insert_data_into_db(self, mock_datetime):

@@ -77,6 +77,25 @@ class SystemProbeShowmap(SystemProbe):
             "Showmap for pid(s).",
         )
 
+    def _get_process_name_for_showmap(self, adb: Adb) -> str:
+        if (
+            self.custom_settings
+            and "showmap_process_name" in self.custom_settings
+        ):
+            user_specified_process_name = self.custom_settings[
+                "showmap_process_name"
+            ]
+            try:
+                pid = adb.adb_command(
+                    ["shell", "pidof", user_specified_process_name]
+                ).stdout
+                if pid.strip():
+                    return user_specified_process_name
+            except AdbError:
+                # If pidof fails, use system_server.
+                pass
+        return "system_server"
+
     def _record_probe_data(
         self,
         android_device: AndroidDevice,
@@ -107,31 +126,33 @@ class SystemProbeShowmap(SystemProbe):
                 print(f"Error setting root: {e}")
                 input("Check device and press Enter to retry...")
 
-        raw_showmap_output = self._execute_showmap(adb)
+        process_name = self._get_process_name_for_showmap(adb)
+        raw_showmap_output = self._execute_showmap(
+            adb, process_name)
         if not raw_showmap_output:
             print(
                 f"\t{TerminalPrintColors.RED}",
                 f"Problem with running {self.name}. No output.",
                 TerminalPrintColors.RESET,
             )
+        else:
+            parsed_data = self._parse_showmap_output(raw_showmap_output)
+            self._insert_data_into_db(
+                android_device.device_name,
+                parsed_data,
+                workload.name,
+                reboot_count,
+                probe_sample_count,
+                android_device.database_connection,
+            )
 
-        parsed_data = self._parse_showmap_output(raw_showmap_output)
-        self._insert_data_into_db(
-            android_device.device_name,
-            parsed_data,
-            workload.name,
-            reboot_count,
-            probe_sample_count,
-            android_device.database_connection,
-        )
-
-    def _execute_showmap(self, adb: Adb) -> str | None:
+    def _execute_showmap(self, adb: Adb, process_name: str) -> str | None:
         try:
-            system_server_pid = adb.adb_command(
-                ["shell", "pidof", "system_server"]
+            user_specified_pid = adb.adb_command(
+                ["shell", "pidof", process_name]
             ).stdout
             return adb.adb_command(
-                ["shell", "showmap", system_server_pid]
+                ["shell", "showmap", user_specified_pid]
             ).stdout
         except AdbError:
             return None
@@ -147,6 +168,9 @@ class SystemProbeShowmap(SystemProbe):
             A dictionary of parsed data rows grouped by
             object name. The totals row is included under the 'TOTAL' key.
         """
+        if not output_str:
+            return {}
+
         lines = output_str.strip().split("\n")
         parsed_data = {}
 
