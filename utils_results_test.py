@@ -97,6 +97,8 @@ class UtilsResultsTest(unittest.TestCase):
             device_name TEXT,
             workload_name TEXT,
             object_name TEXT,
+            process_name TEXT,
+            library_name TEXT,
             virtual_size REAL,
             RSS REAL,
             PSS REAL,
@@ -195,13 +197,13 @@ class UtilsResultsTest(unittest.TestCase):
                        (1, 'dev2', 'workload1', 'cmd1', 2, 3, 4, 5, 6, 7, 8, 9))
 
         cursor.execute(
-            "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
-            (1, 'dev1', 'workload1', 'obj1', 1,2,3,4,5,6,7,8,9,10,
-             11,12,13,14,15,16))
+            "INSERT INTO showmap VALUES (" + ",".join(["?"]*22) + ")",
+            (1, 'dev1', 'workload1', 'obj1', 'obj1', 'obj1', 1,2,3,4,5,
+             6,7,8,9,10,11,12,13,14,15,16))
         cursor.execute(
-            "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
-            (1, 'dev2', 'workload1', 'obj1', 2,3,4,5,6,7,8,9,10,
-             11,12,13,14,15,16,17))
+            "INSERT INTO showmap VALUES (" + ",".join(["?"]*22) + ")",
+            (1, 'dev2', 'workload1', 'obj1', 'obj1', 'obj1', 2,3,4,5,6,
+             7,8,9,10,11,12,13,14,15,16,17))
         cursor.execute(
             "INSERT INTO kernel_bootmem VALUES "
             "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

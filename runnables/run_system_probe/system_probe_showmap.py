@@ -259,6 +259,8 @@ class SystemProbeShowmap(SystemProbe):
             device_name TEXT NOT NULL,
             workload_name TEXT,
             object_name TEXT,
+            process_name TEXT,
+            library_name TEXT,
             virtual_size INTEGER,
             RSS INTEGER,
             PSS INTEGER,
@@ -277,14 +279,31 @@ class SystemProbeShowmap(SystemProbe):
             object_count INTEGER
         )""")
 
-        for key, value in parsed_data.items():
+        for object_name, value in parsed_data.items():
+            process_name = object_name
+            library_name = object_name
+            if object_name.find("=="):
+                process_name_matches = re.findall(r"==(.*)-.*==", object_name)
+                process_name = (
+                    process_name_matches[0]
+                    if process_name_matches
+                    else object_name
+                )
+                library_name_matches = re.findall(r".*==(.*)", object_name)
+                library_name = (
+                    library_name_matches[0] if
+                    library_name_matches else
+                    object_name
+                )
             row_data = (
                 timestamp,
                 reboot_count,
                 probe_sample_count,
                 device_name,
                 workload_name,
-                key,
+                object_name,
+                process_name,
+                library_name,
                 value["virtual_size"],
                 value["RSS"],
                 value["PSS"],
@@ -311,6 +330,8 @@ class SystemProbeShowmap(SystemProbe):
                 device_name,
                 workload_name,
                 object_name,
+                process_name,
+                library_name,
                 virtual_size,
                 RSS,
                 PSS,

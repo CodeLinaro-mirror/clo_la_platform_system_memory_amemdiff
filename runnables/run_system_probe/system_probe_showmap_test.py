@@ -169,13 +169,73 @@ class SystemProbeShowmapTest(unittest.TestCase):
         # Verify the last INSERT call specifically.
         insert_call = mock_cursor.execute.call_args_list[-1]
         sql_query = insert_call[0][0]
-        row_data = insert_call[0][1]
+        actual_row_data = insert_call[0][1]
 
         self.assertIn("INSERT INTO showmap", sql_query)
-        self.assertEqual(row_data, (
+        expected_row_data = (
             expected_timestamp, 1, 2, "test_device", "test_workload", "TOTAL",
-            100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
-        ))
+            "TOTAL", "TOTAL", 100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+            12, 13,
+        )
+        self.assertEqual(actual_row_data, expected_row_data)
+
+    @patch('runnables.run_system_probe.system_probe_showmap.datetime')
+    def test_extracts_process_and_library_name_from_object_name(
+        self,
+        mock_datetime,
+    ):
+        probe = SystemProbeShowmap()
+        # The code does datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+        mock_datetime.now.return_value.strftime.return_value = (
+            "01_27_2026_120000.123456")
+        expected_timestamp = "01_27_2026_120000.1234"
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+        object_name = (
+            "/data/app/~~abcdefghijklmnop==/com.proximabeta.mf.uamo-"
+            "abcdefghijklmnopqrstuvwxyz==/lib/arm64/libGPM.so"
+        )
+
+        parsed_data = {
+            object_name: {
+                "virtual_size": 100, "RSS": 50, "PSS": 25, "shared_clean": 1,
+                "shared_dirty": 2, "private_clean": 3, "private_dirty": 4,
+                "swap": 5, "swapPSS": 6, "Anon_HugePages": 7,
+                "Shmem_PmdMapped": 8, "File_PmdMapped": 9, "Shared_Hugetlb": 10,
+                "Private_Hugetlb": 11, "Locked": 12, "object_count": 13,
+                "object_name": object_name,
+            }
+        }
+
+        probe._insert_data_into_db(
+            device_name="test_device",
+            parsed_data=parsed_data,
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=2,
+            database_connection=mock_conn,
+        )
+
+        mock_conn.commit.assert_called_once()
+
+        # Check that cursor.execute was called.
+        # It's called twice: once for CREATE TABLE and once for INSERT INTO.
+        self.assertGreaterEqual(mock_cursor.execute.call_count, 2)
+
+        # Verify the last INSERT call specifically.
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        sql_query = insert_call[0][0]
+        actual_row_data = insert_call[0][1]
+
+        self.assertIn("INSERT INTO showmap", sql_query)
+        expected_row_data = (
+            expected_timestamp, 1, 2, "test_device", "test_workload",
+            object_name, "/com.proximabeta.mf.uamo", "/lib/arm64/libGPM.so",
+            100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+        )
+        self.assertEqual(actual_row_data, expected_row_data)
 
     def test_insert_data_into_db_sanitizes_device_name(self):
         # Arrange
