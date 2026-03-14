@@ -281,9 +281,9 @@ def _write_aggregate_diffs_proc_meminfo(
       workload_name,
       metric_name,
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END)
-        AS {device_names[1]}_size,
+        AS "{device_names[1]}_size",
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END)
-        AS {device_names[0]}_size,
+        AS "{device_names[0]}_size",
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) -
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS size_diff_kb
     FROM (
@@ -773,15 +773,17 @@ def _get_device_totals_summary_data(
           AS '{device_names[1]} - {device_names[0]} (KB)',
         'Total RAM. MemTotal + kernel memory.' AS description
       FROM totals where metric = 'mem_total'
+    ), all_totals AS (
+      SELECT *
+      FROM mem_total_ram
+      UNION
+      SELECT *
+      FROM totals_with_descriptions
     )
 
-
     SELECT *
-    FROM mem_total_ram
-    UNION
-    SELECT *
-    FROM totals_with_descriptions
-    ORDER BY "{device_names[1]}" DESC
+    FROM all_totals
+    ORDER BY workload, "{device_names[1]}" DESC
     """
     cursor.execute(sql)
     headers = [description[0] for description in cursor.description]
