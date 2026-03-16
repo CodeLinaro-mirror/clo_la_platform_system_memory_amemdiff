@@ -166,6 +166,17 @@ def _get_parsed_args() -> argparse.Namespace:
         help="The output directory to store results within.",
     )
 
+    parser.add_argument(
+        "--showmap-process-name",
+        type=str,
+        required=False,
+        default="system_server",
+        help=(
+            "Process names with which showmap should fetch memory "
+            "details for. Uses system_server if not available."
+        ),
+    )
+
     return parser.parse_args()
 
 
