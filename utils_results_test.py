@@ -240,21 +240,19 @@ class UtilsResultsTest(unittest.TestCase):
         write_all_results(output_dir, self.conn)
 
         expected_output_files = [
-            "results_summary.txt",
-            "results_summary_PER_PROCESSES.csv",
-            "results_summary_DEVICE_TOTALS.csv",
-            "MEAN_DIFF_workload1_procrank.csv",
-            "MEAN_DIFF_workload1_proc_meminfo.csv",
-            "MEAN_DIFF_workload1_showmap.csv",
-            "MEAN_workload1_showmap.csv",
-            "MEAN_workload1_procrank.csv",
-            "MEAN_workload1_dumpsys_meminfo.csv",
-            "MEAN_workload1_proc_meminfo.csv",
-            "ALL_workload1_kernel_bootmem.csv",
-            "ALL_workload1_showmap.csv",
-            "ALL_workload1_procrank.csv",
-            "ALL_workload1_dumpsys_meminfo.csv",
-            "ALL_workload1_proc_meminfo.csv",
+            'results_summary.txt',
+            'results_summary_PER_PROCESSES.csv',
+            'results_summary_DEVICE_TOTALS.csv',
+            'MEAN_DIFF_workload1_proc_meminfo.csv',
+            'MEAN_workload1_showmap.csv',
+            'MEAN_workload1_procrank.csv',
+            'MEAN_workload1_dumpsys_meminfo.csv',
+            'MEAN_workload1_proc_meminfo.csv',
+            'ALL_workload1_kernel_bootmem.csv',
+            'ALL_workload1_showmap.csv',
+            'ALL_workload1_procrank.csv',
+            'ALL_workload1_dumpsys_meminfo.csv',
+            'ALL_workload1_proc_meminfo.csv',
         ]
         expected_output_files.sort()
         actual_output_files = os.listdir(output_dir)

@@ -56,9 +56,7 @@ class AmemdiffTest(unittest.TestCase):
         args = argparse.Namespace(
             devices={'d1': 's1', 'd2': 's2'},
             single_device_mode=False,
-            output_directory='test_out',
-            disable_device_configs=None,
-            device_configs=None
+            output_directory='test_out'
         )
         run_config_str = "test run config"
         mock_run_config = MagicMock()
@@ -94,9 +92,7 @@ class AmemdiffTest(unittest.TestCase):
         args = argparse.Namespace(
             devices={'d1': 's1'},
             single_device_mode=False,
-            output_directory='test_out',
-            disable_device_configs=None,
-            device_configs=None
+            output_directory='test_out'
         )
         with self.assertRaises(SystemExit) as cm:
             amemdiff.main(args)
@@ -115,9 +111,7 @@ class AmemdiffTest(unittest.TestCase):
         args = argparse.Namespace(
             devices={'d1': 's1', 'd2': 's2', 'd3': 's3'},
             single_device_mode=False,
-            output_directory='test_out',
-            disable_device_configs=None,
-            device_configs=None
+            output_directory='test_out'
         )
         with self.assertRaises(SystemExit) as cm:
             amemdiff.main(args)
