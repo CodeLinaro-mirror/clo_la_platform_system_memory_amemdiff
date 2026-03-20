@@ -19,7 +19,7 @@ import json
 import sqlite3
 
 from dataclasses import dataclass
-from typing import List
+from typing import List, Dict
 from adb import Adb
 
 from runnables.apply_device_configs.device_configs import (
@@ -85,6 +85,15 @@ def _get_chosen_device_configs(args: argparse.Namespace) -> List[DeviceConfig]:
     return list(AVAILABLE_DEVICE_CONFIGS.values())
 
 
+def _get_system_probe_custom_settings(
+    args: argparse.Namespace,
+) -> Dict[str, str]:
+    system_probe_custom_settings = {}
+    system_probe_custom_settings["showmap_process_name"] = (
+        args.showmap_process_name)
+    return system_probe_custom_settings
+
+
 def _get_chosen_system_probes(args: argparse.Namespace) -> List[SystemProbe]:
     """All system probes by default"""
     if args.system_probes:
@@ -127,6 +136,9 @@ def get_run_config(args: argparse.Namespace) -> RunConfig:
     # System probes.
     system_probe_classes = _get_chosen_system_probes(args)
     system_probes = [sp() for sp in system_probe_classes]
+    system_probe_custom_settings = _get_system_probe_custom_settings(args)
+    for sp in system_probes:
+        sp.custom_settings = system_probe_custom_settings
 
     # N runs for each workload.
     runs_per_workload = _get_runs_per_workload(args)
