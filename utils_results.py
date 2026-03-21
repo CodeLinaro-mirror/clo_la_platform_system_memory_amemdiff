@@ -210,7 +210,8 @@ def _write_aggregate_showmap(
     SELECT
       device_name,
       workload_name,
-      object_name,
+      process_name,
+      library_name,
       AVG(virtual_size),
       AVG(RSS),
       AVG(PSS),
@@ -231,7 +232,8 @@ def _write_aggregate_showmap(
     GROUP BY
       device_name,
       workload_name,
-      object_name
+      process_name,
+      library_name
     ORDER BY
       device_name,
       AVG(PSS) DESC
@@ -281,9 +283,9 @@ def _write_aggregate_diffs_proc_meminfo(
       workload_name,
       metric_name,
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END)
-        AS {device_names[1]}_size,
+        AS "{device_names[1]}_size",
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END)
-        AS {device_names[0]}_size,
+        AS "{device_names[0]}_size",
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) -
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS size_diff_kb
     FROM (
@@ -470,7 +472,8 @@ def _write_aggregate_diffs_showmap(
       SELECT
         device_name,
         workload_name,
-        object_name,
+        process_name,
+        library_name,
         DENSE_RANK() OVER (ORDER BY device_name ASC) AS device_rank,
         AVG(virtual_size) AS avg_virtual_size,
         AVG(RSS) AS avg_RSS,
@@ -492,11 +495,13 @@ def _write_aggregate_diffs_showmap(
       GROUP BY
         device_name,
         workload_name,
-        object_name
+        process_name,
+        library_name
     )
     SELECT
       workload_name,
-      object_name,
+      process_name,
+      library_name,
       MAX(CASE WHEN device_rank = 2 THEN avg_virtual_size END)
         AS "{device_names[1]}_virtual_size",
       MAX(CASE WHEN device_rank = 1 THEN avg_virtual_size END)
@@ -596,7 +601,8 @@ def _write_aggregate_diffs_showmap(
     FROM showmap_aggregate
     GROUP BY
       workload_name,
-      object_name
+      process_name,
+      library_name
     ORDER BY PSS_diff DESC
     """
     cursor.execute(query)
@@ -773,15 +779,17 @@ def _get_device_totals_summary_data(
           AS '{device_names[1]} - {device_names[0]} (KB)',
         'Total RAM. MemTotal + kernel memory.' AS description
       FROM totals where metric = 'mem_total'
+    ), all_totals AS (
+      SELECT *
+      FROM mem_total_ram
+      UNION
+      SELECT *
+      FROM totals_with_descriptions
     )
 
-
     SELECT *
-    FROM mem_total_ram
-    UNION
-    SELECT *
-    FROM totals_with_descriptions
-    ORDER BY "{device_names[1]}" DESC
+    FROM all_totals
+    ORDER BY workload, "{device_names[1]}" DESC
     """
     cursor.execute(sql)
     headers = [description[0] for description in cursor.description]
