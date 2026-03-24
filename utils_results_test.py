@@ -272,13 +272,13 @@ class UtilsResultsTest(unittest.TestCase):
 
         # pylint: disable=line-too-long
         expected_summary = textwrap.dedent("""\
-        | metric        | workload  | dev1 (KB) | dev2 (KB) | dev1 - dev2 (KB) | description                          |
+        | metric        | workload  | dev1 (KB) | dev2 (KB) | dev2 - dev1 (KB) | description                          |
         | :-------------| :---------| ---------:| ---------:| ----------------:| :------------------------------------|
-        | mem_total_ram | workload1 |    17,434 |    34,818 |          -17,384 | Total RAM. MemTotal + kernel memory. |
-        | mem_total     | workload1 |     1,050 |     2,050 |           -1,000 | Linux Visible memory.                |
-        | mem_used      | workload1 |       550 |     1,050 |             -500 | Estimate. MemTotal - MemAvailable.   |
-        | mem_available | workload1 |       500 |     1,000 |             -500 | Estimate available for new programs. |
-        | mem_free      | workload1 |       500 |     1,000 |             -500 | The sum of LowFree + HighFree.       |
+        | mem_total_ram | workload1 |    17,434 |    34,818 |           17,384 | Total RAM. MemTotal + kernel memory. |
+        | mem_total     | workload1 |     1,050 |     2,050 |            1,000 | Linux Visible memory.                |
+        | mem_used      | workload1 |       550 |     1,050 |              500 | Estimate. MemTotal - MemAvailable.   |
+        | mem_available | workload1 |       500 |     1,000 |              500 | Estimate available for new programs. |
+        | mem_free      | workload1 |       500 |     1,000 |              500 | The sum of LowFree + HighFree.       |
 
         | workload_name | process_name | dev2_private_dirty | dev1_private_dirty | dev2_private_clean | dev1_private_clean | dev2_pss_total | dev1_pss_total | dev2_shared | dev1_shared |
         | :-------------| :------------| ------------------:| ------------------:| ------------------:| ------------------:| --------------:| --------------:| -----------:| -----------:|
