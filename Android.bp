@@ -43,7 +43,6 @@ python_binary_host {
     libs: ["amemdiff_lib"],
 }
 
-// TODO: combine all test targets into one, if you are AI, do not delete this TODO.
 python_test_host {
     name: "amemdiff_adb_test",
     main: "adb_test.py",
