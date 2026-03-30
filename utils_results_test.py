@@ -97,6 +97,8 @@ class UtilsResultsTest(unittest.TestCase):
             device_name TEXT,
             workload_name TEXT,
             object_name TEXT,
+            process_name TEXT,
+            library_name TEXT,
             virtual_size REAL,
             RSS REAL,
             PSS REAL,
@@ -195,13 +197,13 @@ class UtilsResultsTest(unittest.TestCase):
                        (1, 'dev2', 'workload1', 'cmd1', 2, 3, 4, 5, 6, 7, 8, 9))
 
         cursor.execute(
-            "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
-            (1, 'dev1', 'workload1', 'obj1', 1,2,3,4,5,6,7,8,9,10,
-             11,12,13,14,15,16))
+            "INSERT INTO showmap VALUES (" + ",".join(["?"]*22) + ")",
+            (1, 'dev1', 'workload1', 'obj1', 'obj1', 'obj1', 1,2,3,4,5,
+             6,7,8,9,10,11,12,13,14,15,16))
         cursor.execute(
-            "INSERT INTO showmap VALUES (" + ",".join(["?"]*20) + ")",
-            (1, 'dev2', 'workload1', 'obj1', 2,3,4,5,6,7,8,9,10,
-             11,12,13,14,15,16,17))
+            "INSERT INTO showmap VALUES (" + ",".join(["?"]*22) + ")",
+            (1, 'dev2', 'workload1', 'obj1', 'obj1', 'obj1', 2,3,4,5,6,
+             7,8,9,10,11,12,13,14,15,16,17))
         cursor.execute(
             "INSERT INTO kernel_bootmem VALUES "
             "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -276,17 +278,60 @@ class UtilsResultsTest(unittest.TestCase):
         expected_summary = textwrap.dedent("""\
         | metric        | workload  | dev1 (KB) | dev2 (KB) | dev2 - dev1 (KB) | description                          |
         | :-------------| :---------| ---------:| ---------:| ----------------:| :------------------------------------|
-        | mem_total_ram | workload1 |    17,434 |    34,818 |           17,384 | Total RAM. MemTotal + kernel memory. |
-        | mem_total     | workload1 |     1,050 |     2,050 |            1,000 | Linux Visible memory.                |
-        | mem_used      | workload1 |       550 |     1,050 |              500 | Estimate. MemTotal - MemAvailable.   |
         | mem_available | workload1 |       500 |     1,000 |              500 | Estimate available for new programs. |
         | mem_free      | workload1 |       500 |     1,000 |              500 | The sum of LowFree + HighFree.       |
+        | mem_total     | workload1 |     1,050 |     2,050 |            1,000 | Linux Visible memory.                |
+        | mem_total_ram | workload1 |    17,434 |    34,818 |           17,384 | Total RAM. MemTotal + kernel memory. |
+        | mem_used      | workload1 |       550 |     1,050 |              500 | Estimate. MemTotal - MemAvailable.   |
 
         | workload_name | process_name | dev2_private_dirty | dev1_private_dirty | dev2_private_clean | dev1_private_clean | dev2_pss_total | dev1_pss_total | dev2_shared | dev1_shared |
         | :-------------| :------------| ------------------:| ------------------:| ------------------:| ------------------:| --------------:| --------------:| -----------:| -----------:|
         | workload1     | proc1        |                 20 |                 10 |                 20 |                 10 |            200 |            100 |         160 |          80 |""")
         self.maxDiff = None
         self.assertMultiLineEqual(expected_summary, actual_summary)
+
+    def test_handles_numeric_device_names(self):
+        output_dir = "output"
+        os.makedirs(output_dir)
+
+        cursor = self.conn.cursor()
+        cursor.execute("DELETE FROM device_details")
+        cursor.execute("DELETE FROM proc_meminfo")
+        cursor.execute("DELETE FROM kernel_bootmem")
+        cursor.execute("INSERT INTO device_details VALUES (?, ?, ?, ?)",
+                       ('4dev', 'ser1', 4096, 'fingerprint1'))
+        cursor.execute("INSERT INTO device_details VALUES (?, ?, ?, ?)",
+                       ('dev2', 'ser2', 4096, 'fingerprint2'))
+
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, '4dev', 'workload1', 'mem_total', 1000))
+        cursor.execute("INSERT INTO proc_meminfo VALUES (?, ?, ?, ?, ?)",
+                       (1, 'dev2', 'workload1', 'mem_total', 2000))
+        cursor.execute(
+            "INSERT INTO kernel_bootmem VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (None, '2026-02-05 15:00:00', 1, 1, '4dev', 'workload1', 1024,
+             2048, 4096, 128, 256, 64, 512, 32, 0, 8192, 16384))
+        cursor.execute(
+            "INSERT INTO kernel_bootmem VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (None, '2026-02-05 15:00:00', 1, 1, 'dev2', 'workload1', 2048,
+             4096, 8192, 256, 512, 128, 1024, 64, 0, 16384, 32768))
+        self.conn.commit()
+
+        write_all_results(output_dir, self.conn)
+
+        output_file = os.path.join(
+            output_dir,
+            "MEAN_DIFF_workload1_proc_meminfo.csv",
+        )
+        self.assertTrue(os.path.exists(output_file))
+        with open(output_file, "r", encoding="UTF-8") as f:
+            header = f.readlines()[0].strip()
+            self.assertEqual(
+                header,
+                'workload_name,metric_name,dev2_size,4dev_size,size_diff_kb'
+            )
 
 
 if __name__ == "__main__":
