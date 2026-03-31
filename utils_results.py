@@ -208,7 +208,6 @@ def _write_aggregate_showmap(
     # Query and aggregate.
     cursor.execute("""\
     SELECT
-      timestamp,
       device_name,
       workload_name,
       object_name,
@@ -230,7 +229,6 @@ def _write_aggregate_showmap(
       AVG(object_count)
     FROM showmap
     GROUP BY
-      timestamp,
       device_name,
       workload_name,
       object_name
@@ -262,13 +260,30 @@ def _write_aggregate_diffs_proc_meminfo(
     """Aggregates and diffs /proc/meminfo data across devices."""
     cursor = database_connection.cursor()
 
-    # Query and aggregate.
+    # Query device names.
     cursor.execute("""\
+    SELECT device_name
+    FROM proc_meminfo
+    GROUP BY device_name
+    ORDER BY device_name ASC
+    """)
+    device_names = [d[0] for d in cursor.fetchall()]
+    if len(device_names) != 2:
+        print(
+            "WARNING. results_summary.txt abort. More than two devices "
+            "were found while collecting results."
+        )
+        return
+
+    # Query and aggregate.
+    cursor.execute(f"""\
     SELECT
       workload_name,
       metric_name,
-      MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) AS device_2_size,
-      MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS device_1_size,
+      MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END)
+        AS {device_names[1]}_size,
+      MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END)
+        AS {device_names[0]}_size,
       MAX(CASE WHEN device_rank = 2 THEN avg_size_kb END) -
       MAX(CASE WHEN device_rank = 1 THEN avg_size_kb END) AS size_diff_kb
     FROM (
@@ -277,7 +292,7 @@ def _write_aggregate_diffs_proc_meminfo(
         workload_name,
         metric_name,
         AVG(size) AS avg_size_kb,
-        DENSE_RANK() OVER (ORDER BY device_name) AS device_rank
+        DENSE_RANK() OVER (ORDER BY device_name ASC) AS device_rank
       FROM proc_meminfo
       GROUP BY
         device_name,
@@ -372,7 +387,12 @@ def _get_device_totals_summary_data(
     cursor = sqlite_connection.cursor()
 
     # Query device names.
-    cursor.execute("SELECT device_name FROM proc_meminfo GROUP BY device_name")
+    cursor.execute("""\
+    SELECT device_name
+    FROM proc_meminfo
+    GROUP BY device_name
+    ORDER BY device_name ASC
+    """)
     device_names = [d[0] for d in cursor.fetchall()]
     if len(device_names) != 2:
         print(
@@ -431,7 +451,7 @@ def _get_device_totals_summary_data(
         workload,
         "{device_names[0]}",
         "{device_names[1]}",
-        "{device_names[0]}" - "{device_names[1]}",
+        "{device_names[1]}" - "{device_names[0]}",
         CASE metric
             WHEN 'mem_total_ram' THEN 'Total RAM. MemTotal + kernel memory.'
             WHEN 'mem_total'     THEN 'Linux Visible memory.'
@@ -448,9 +468,9 @@ def _get_device_totals_summary_data(
           AS '{device_names[0]} (KB)',
         ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
           AS '{device_names[1]} (KB)',
-        ("{device_names[0]}" + "{kernel_memory[device_names[0]]}")
-          - ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
-          AS '{device_names[0]} - {device_names[1]} (KB)',
+        ("{device_names[1]}" + "{kernel_memory[device_names[1]]}")
+          - ("{device_names[0]}" + "{kernel_memory[device_names[0]]}")
+          AS '{device_names[1]} - {device_names[0]} (KB)',
         'Total RAM. MemTotal + kernel memory.' AS description
       FROM totals where metric = 'mem_total'
     )
@@ -476,7 +496,12 @@ def _get_per_process_summary_data(
     cursor = sqlite_connection.cursor()
 
     # Query device names.
-    cursor.execute("SELECT device_name FROM proc_meminfo GROUP BY device_name")
+    cursor.execute("""\
+    SELECT device_name
+    FROM proc_meminfo
+    GROUP BY device_name
+    ORDER BY device_name ASC
+    """)
     device_names = [d[0] for d in cursor.fetchall()]
     if len(device_names) != 2:
         print(

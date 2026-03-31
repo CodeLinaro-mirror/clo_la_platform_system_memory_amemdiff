@@ -24,6 +24,10 @@ further analysis.
 
 1.  **Connect two android devices to your machine.**
     *   It's highly recommended to use a physical device.
+    *   When running with a cuttlefish device, specify the following configs to avoid triggering fastboot mode:
+        ```shell
+        --device-configs=StayAwakeEnabled,BackgroundProcessLimit1,DisableMendelExperiments,DisableGmsCore,SkipSetupWizard,DisablePersistentLogging,SetBrightnessTo100
+        ```
     *   You can run an amemdiff on a single device and switch to 4/16 KB between runs but this feature is pending.
 
 1.  **Ensure both devices are available over ADB.**
