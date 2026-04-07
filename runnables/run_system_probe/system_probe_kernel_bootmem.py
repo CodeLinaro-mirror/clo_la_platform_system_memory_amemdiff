@@ -119,7 +119,7 @@ class SystemProbeKernelBootmem(SystemProbe):
         total_size_kb = 0
         for item in hashes:
             match = re.search(
-                f"{item} hash table entries.*: (\d+) bytes",
+                rf"{item} hash table entries.*: (\d+) bytes",
                 self.logcat_log,
             )
             if not match:
