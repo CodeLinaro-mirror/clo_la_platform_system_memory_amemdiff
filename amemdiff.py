@@ -89,6 +89,16 @@ def _get_parsed_args() -> argparse.Namespace:
     )
 
     parser.add_argument(
+        "--disable-device-configs",
+        type=lambda s: s.split(","),
+        required=False,
+        help=(
+            "Comma separated list of device configs to disable. E.g., "
+            "--disable-device-configs=StayAwakeEnabled"
+        ),
+    )
+
+    parser.add_argument(
         "-wl", "--workloads",
         type=lambda s: s.split(","),
         required=False,
@@ -156,6 +166,17 @@ def _get_parsed_args() -> argparse.Namespace:
         help="The output directory to store results within.",
     )
 
+    parser.add_argument(
+        "--showmap-process-name",
+        type=str,
+        required=False,
+        default="system_server",
+        help=(
+            "Process names with which showmap should fetch memory "
+            "details for. Uses system_server if not available."
+        ),
+    )
+
     return parser.parse_args()
 
 
@@ -172,6 +193,16 @@ def _print_execution_time(start_time: float) -> None:
 def main(args: argparse.Namespace):
     """Main entrypoint to amemdiff."""
     start_time = time.time()
+
+    # Process device configs, allowing for configs to be disabled.
+    if args.disable_device_configs:
+        to_disable = set(args.disable_device_configs)
+        enabled_configs = args.device_configs
+        if not enabled_configs:
+            enabled_configs = list(AVAILABLE_DEVICE_CONFIGS.keys())
+        args.device_configs = [
+            c for c in enabled_configs if c not in to_disable
+        ]
 
     # Fetch the run configuration.
     run_config = get_run_config(args)

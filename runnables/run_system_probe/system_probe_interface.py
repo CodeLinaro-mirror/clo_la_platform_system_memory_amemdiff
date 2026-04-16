@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Dict
 from utils_terminal import TerminalPrintColors
 
 # Type hints are good but cause circular reference errors.
@@ -30,9 +30,14 @@ if TYPE_CHECKING:
 class SystemProbe(ABC):
     """Interface for system probes."""
 
-    def __init__(self, name: str, description: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        description: str,
+    ) -> None:
         self.name = name
         self.description = description
+        self.custom_settings: Dict[str, str]
 
     def record_probe_data(self, runnable_data: RunnableData) -> None:
         """Starts the analysis and records probe data into the database."""
