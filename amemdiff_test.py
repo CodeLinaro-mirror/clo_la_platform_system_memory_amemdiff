@@ -56,7 +56,9 @@ class AmemdiffTest(unittest.TestCase):
         args = argparse.Namespace(
             devices={'d1': 's1', 'd2': 's2'},
             single_device_mode=False,
-            output_directory='test_out'
+            output_directory='test_out',
+            disable_device_configs=None,
+            device_configs=None
         )
         run_config_str = "test run config"
         mock_run_config = MagicMock()
@@ -84,6 +86,48 @@ class AmemdiffTest(unittest.TestCase):
         )
         mock_write_device_details_file.assert_called_with(
             expected_dir, mock_run_config.database_connection
+        )
+
+    @patch('amemdiff.get_run_config')
+    def test_main_exits_not_enough_devices(self, _mock_get_run_config):
+        """Test that main exits if fewer than 2 devices are provided."""
+        args = argparse.Namespace(
+            devices={'d1': 's1'},
+            single_device_mode=False,
+            output_directory='test_out',
+            disable_device_configs=None,
+            device_configs=None
+        )
+        with self.assertRaises(SystemExit) as cm:
+            amemdiff.main(args)
+
+        self.assertEqual(
+            cm.exception.code,
+            (
+                "1 device(s) found. Please specify two devices. E.g., "
+                "-d=firstDevice/0.0.0.0:1234,secondDevice/0.0.0.0:1234."
+            ),
+        )
+
+    @patch('amemdiff.get_run_config')
+    def test_main_exits_too_many_devices(self, _mock_get_run_config):
+        """Test that main exits if more than 2 devices are provided."""
+        args = argparse.Namespace(
+            devices={'d1': 's1', 'd2': 's2', 'd3': 's3'},
+            single_device_mode=False,
+            output_directory='test_out',
+            disable_device_configs=None,
+            device_configs=None
+        )
+        with self.assertRaises(SystemExit) as cm:
+            amemdiff.main(args)
+
+        self.assertEqual(
+            cm.exception.code,
+            (
+                "3 device(s) found. Please specify two devices. E.g., "
+                "-d=firstDevice/0.0.0.0:1234,secondDevice/0.0.0.0:1234."
+            ),
         )
 
 if __name__ == '__main__':

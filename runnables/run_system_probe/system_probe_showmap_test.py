@@ -16,6 +16,7 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
+from adb import AdbError
 from runnables.run_system_probe.system_probe_showmap import SystemProbeShowmap
 
 # pylint: disable=protected-access
@@ -81,6 +82,52 @@ class SystemProbeShowmapTest(unittest.TestCase):
             '/apex/com.android.adbd/lib64/libadb_pairing_auth.so',
         )
 
+    def test_get_process_name_for_showmap_custom_process_exists(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {"showmap_process_name": "my_process"}
+        mock_adb.adb_command.return_value.stdout = "1234"
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+        self.assertEqual(process_name, "my_process")
+        mock_adb.adb_command.assert_called_with(
+            ["shell", "pidof", "my_process"]
+        )
+
+    def test_get_process_name_for_showmap_custom_process_does_not_exist(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {"showmap_process_name": "non_existent"}
+        mock_adb.adb_command.return_value.stdout = ""
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+
+        self.assertEqual(process_name, "system_server")
+        mock_adb.adb_command.assert_called_with(
+            ["shell", "pidof", "non_existent"])
+
+    def test_get_process_name_for_showmap_pidof_fails(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {"showmap_process_name": "error_process"}
+        mock_adb.adb_command.side_effect = AdbError("command failed")
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+
+        self.assertEqual(process_name, "system_server")
+        mock_adb.adb_command.assert_called_with(
+            ["shell", "pidof", "error_process"])
+
+    def test_get_process_name_for_showmap_no_custom_process(self):
+        probe = SystemProbeShowmap()
+        mock_adb = MagicMock()
+        probe.custom_settings = {}
+
+        process_name = probe._get_process_name_for_showmap(mock_adb)
+
+        self.assertEqual(process_name, "system_server")
+        mock_adb.adb_command.assert_not_called()
+
     @patch('runnables.run_system_probe.system_probe_showmap.datetime')
     def test_insert_data_into_db(self, mock_datetime):
         probe = SystemProbeShowmap()
@@ -122,13 +169,105 @@ class SystemProbeShowmapTest(unittest.TestCase):
         # Verify the last INSERT call specifically.
         insert_call = mock_cursor.execute.call_args_list[-1]
         sql_query = insert_call[0][0]
-        row_data = insert_call[0][1]
+        actual_row_data = insert_call[0][1]
 
         self.assertIn("INSERT INTO showmap", sql_query)
-        self.assertEqual(row_data, (
+        expected_row_data = (
             expected_timestamp, 1, 2, "test_device", "test_workload", "TOTAL",
-            100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
-        ))
+            "TOTAL", "TOTAL", 100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+            12, 13,
+        )
+        self.assertEqual(actual_row_data, expected_row_data)
+
+    @patch('runnables.run_system_probe.system_probe_showmap.datetime')
+    def test_extracts_process_and_library_name_from_object_name(
+        self,
+        mock_datetime,
+    ):
+        probe = SystemProbeShowmap()
+        # The code does datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
+        mock_datetime.now.return_value.strftime.return_value = (
+            "01_27_2026_120000.123456")
+        expected_timestamp = "01_27_2026_120000.1234"
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+        object_name = (
+            "/data/app/~~abcdefghijklmnop==/com.proximabeta.mf.uamo-"
+            "abcdefghijklmnopqrstuvwxyz==/lib/arm64/libGPM.so"
+        )
+
+        parsed_data = {
+            object_name: {
+                "virtual_size": 100, "RSS": 50, "PSS": 25, "shared_clean": 1,
+                "shared_dirty": 2, "private_clean": 3, "private_dirty": 4,
+                "swap": 5, "swapPSS": 6, "Anon_HugePages": 7,
+                "Shmem_PmdMapped": 8, "File_PmdMapped": 9, "Shared_Hugetlb": 10,
+                "Private_Hugetlb": 11, "Locked": 12, "object_count": 13,
+                "object_name": object_name,
+            }
+        }
+
+        probe._insert_data_into_db(
+            device_name="test_device",
+            parsed_data=parsed_data,
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=2,
+            database_connection=mock_conn,
+        )
+
+        mock_conn.commit.assert_called_once()
+
+        # Check that cursor.execute was called.
+        # It's called twice: once for CREATE TABLE and once for INSERT INTO.
+        self.assertGreaterEqual(mock_cursor.execute.call_count, 2)
+
+        # Verify the last INSERT call specifically.
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        sql_query = insert_call[0][0]
+        actual_row_data = insert_call[0][1]
+
+        self.assertIn("INSERT INTO showmap", sql_query)
+        expected_row_data = (
+            expected_timestamp, 1, 2, "test_device", "test_workload",
+            object_name, "/com.proximabeta.mf.uamo", "/lib/arm64/libGPM.so",
+            100, 50, 25, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+        )
+        self.assertEqual(actual_row_data, expected_row_data)
+
+    def test_insert_data_into_db_sanitizes_device_name(self):
+        # Arrange
+        probe = SystemProbeShowmap()
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        # Act
+        probe._insert_data_into_db(
+            device_name="test device",
+            parsed_data={
+                "a": {
+                    "virtual_size": 0, "RSS": 0, "PSS": 0,
+                    "shared_clean": 0, "shared_dirty": 0,
+                    "private_clean": 0, "private_dirty": 0, "swap": 0,
+                    "swapPSS": 0, "Anon_HugePages": 0,
+                    "Shmem_PmdMapped": 0, "File_PmdMapped": 0,
+                    "Shared_Hugetlb": 0, "Private_Hugetlb": 0,
+                    "Locked": 0, "object_count": 0
+                }
+            },
+            workload_name="test_workload",
+            reboot_count=1,
+            probe_sample_count=1,
+            database_connection=mock_conn,
+        )
+
+        # Assert
+        insert_call = mock_cursor.execute.call_args_list[-1]
+        row_data = insert_call[0][1]
+        self.assertIn("test_device", row_data)
 
 if __name__ == '__main__':
     unittest.main()

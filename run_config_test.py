@@ -41,6 +41,7 @@ class RunConfigTest(unittest.TestCase):
             system_probes=[],
             workloads=[],
             database_file_path="",
+            showmap_process_name="",
         )
 
         mock_sqlite_connect.return_value = MagicMock(
@@ -82,6 +83,7 @@ class RunConfigTest(unittest.TestCase):
             system_probes=['MySystemProbe'],
             workloads=['MyWorkload', 'SteadyStateWorkload'],
             database_file_path="",
+            showmap_process_name="",
         )
 
         mock_device_config = MagicMock()
@@ -128,6 +130,7 @@ class RunConfigTest(unittest.TestCase):
             system_probes=[],
             workloads=[],
             database_file_path="",
+            showmap_process_name="",
         )
 
         mock_device_config = MagicMock()

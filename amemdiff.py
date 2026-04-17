@@ -19,6 +19,7 @@ import argparse
 import datetime
 import os
 import time
+import sys
 from typing import Dict
 
 from android_device import AndroidDevice
@@ -84,6 +85,16 @@ def _get_parsed_args() -> argparse.Namespace:
             "all by default. Available device configs: " +
             # pylint: disable=consider-iterating-dictionary
             ", ".join(dc for dc in AVAILABLE_DEVICE_CONFIGS.keys())
+        ),
+    )
+
+    parser.add_argument(
+        "--disable-device-configs",
+        type=lambda s: s.split(","),
+        required=False,
+        help=(
+            "Comma separated list of device configs to disable. E.g., "
+            "--disable-device-configs=StayAwakeEnabled"
         ),
     )
 
@@ -155,6 +166,17 @@ def _get_parsed_args() -> argparse.Namespace:
         help="The output directory to store results within.",
     )
 
+    parser.add_argument(
+        "--showmap-process-name",
+        type=str,
+        required=False,
+        default="system_server",
+        help=(
+            "Process names with which showmap should fetch memory "
+            "details for. Uses system_server if not available."
+        ),
+    )
+
     return parser.parse_args()
 
 
@@ -172,10 +194,26 @@ def main(args: argparse.Namespace):
     """Main entrypoint to amemdiff."""
     start_time = time.time()
 
+    # Process device configs, allowing for configs to be disabled.
+    if args.disable_device_configs:
+        to_disable = set(args.disable_device_configs)
+        enabled_configs = args.device_configs
+        if not enabled_configs:
+            enabled_configs = list(AVAILABLE_DEVICE_CONFIGS.keys())
+        args.device_configs = [
+            c for c in enabled_configs if c not in to_disable
+        ]
+
     # Fetch the run configuration.
     run_config = get_run_config(args)
 
     # Init Android devices.
+    if len(args.devices) != 2:
+        sys.exit(
+            f"{len(args.devices)} device(s) found. Please specify "
+            "two devices. E.g., -d=firstDevice/0.0.0.0:1234,"
+            "secondDevice/0.0.0.0:1234."
+        )
     android_devices = []
     for device_name, serial in args.devices.items():
         android_devices.append(
