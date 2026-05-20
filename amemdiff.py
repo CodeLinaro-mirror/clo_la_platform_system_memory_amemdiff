@@ -30,8 +30,8 @@ from runnables.run_system_probe.available_system_probes import (
     AVAILABLE_SYSTEM_PROBES)
 from runnables.run_workload.workloads.available_workloads import (
     AVAILABLE_WORKLOADS)
-from utils import make_and_write_file
-from utils_results import write_all_results, write_device_details_file
+from utils.utils import make_and_write_file
+from utils.utils_results import write_all_results, write_device_details_file
 
 
 def _arg_key_value(devices: str) -> Dict[str, str]:

@@ -27,7 +27,7 @@ import time
 from abc import ABC, abstractmethod
 
 from adb import Adb, AdbError
-from utils_terminal import TerminalPrintColors
+from utils.utils_terminal import TerminalPrintColors
 # pylint: enable=wrong-import-position
 
 AVAILABLE_DEVICE_CONFIGS = {}

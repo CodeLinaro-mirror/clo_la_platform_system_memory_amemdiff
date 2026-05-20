@@ -22,7 +22,7 @@ import os
 import subprocess
 import time
 
-from utils_terminal import TerminalPrintColors
+from utils.utils_terminal import TerminalPrintColors
 
 
 class AdbError(Exception):

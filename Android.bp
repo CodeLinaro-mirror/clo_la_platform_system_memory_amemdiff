@@ -100,13 +100,6 @@ python_test_host {
 }
 
 python_test_host {
-    name: "amemdiff_utils_test",
-    main: "utils_test.py",
-    srcs: ["utils_test.py"],
-    libs: ["amemdiff_lib"],
-}
-
-python_test_host {
     name: "amemdiff_system_probe_dumpsys_meminfo_test",
     main: "runnables/run_system_probe/system_probe_dumpsys_meminfo_test.py",
     srcs: [
@@ -162,7 +155,14 @@ python_test_host {
 
 python_test_host {
     name: "amemdiff_utils_results_test",
-    main: "utils_results_test.py",
-    srcs: ["utils_results_test.py"],
+    main: "utils/utils_results_test.py",
+    srcs: ["utils/utils_results_test.py"],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
+    name: "amemdiff_utils_test",
+    main: "utils/utils_test.py",
+    srcs: ["utils/utils_test.py"],
     libs: ["amemdiff_lib"],
 }

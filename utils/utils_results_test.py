@@ -21,7 +21,7 @@ import os
 import tempfile
 import textwrap
 import shutil
-from utils_results import (
+from utils.utils_results import (
     write_device_details_file,
     write_all_results,
 )

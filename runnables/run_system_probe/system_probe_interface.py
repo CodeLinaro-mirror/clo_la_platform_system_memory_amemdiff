@@ -18,7 +18,7 @@
 from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Dict
-from utils_terminal import TerminalPrintColors
+from utils.utils_terminal import TerminalPrintColors
 
 # Type hints are good but cause circular reference errors.
 if TYPE_CHECKING:

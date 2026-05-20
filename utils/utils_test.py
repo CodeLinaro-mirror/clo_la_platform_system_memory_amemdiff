@@ -20,7 +20,7 @@ import tempfile
 import textwrap
 import unittest
 from unittest.mock import patch, MagicMock
-import utils
+from utils import utils
 
 
 class UtilsTest(unittest.TestCase):

@@ -25,7 +25,7 @@ from adb import Adb, AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils_terminal import TerminalPrintColors
+from utils.utils_terminal import TerminalPrintColors
 
 
 # Define headers based on the showmap output format.

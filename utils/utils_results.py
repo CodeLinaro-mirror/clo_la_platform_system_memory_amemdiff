@@ -18,7 +18,7 @@ import csv
 import os
 import sqlite3
 from typing import List, Any, Tuple
-from utils import list_to_markdown_table
+from utils.utils import list_to_markdown_table
 
 
 PROCESSES_TO_DISPLAY = 7

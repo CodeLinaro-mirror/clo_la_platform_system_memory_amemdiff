@@ -26,7 +26,7 @@ from runnables.apply_device_configs import runnable_apply_device_configs
 from runnables.prompt_device_serial import runnable_prompt_device_serial
 from runnables.run_system_probe import runnable_run_system_probe
 from runnables.run_workload import runnable_run_workload
-from utils_terminal import TerminalPrintColors
+from utils.utils_terminal import TerminalPrintColors
 
 if TYPE_CHECKING:
     from run_config import RunConfig
