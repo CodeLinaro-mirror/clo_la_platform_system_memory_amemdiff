@@ -166,3 +166,10 @@ python_test_host {
     srcs: ["utils/utils_test.py"],
     libs: ["amemdiff_lib"],
 }
+
+python_test_host {
+    name: "amemdiff_inplace_updater_test",
+    main: "utils/inplace_updater_test.py",
+    srcs: ["utils/inplace_updater_test.py"],
+    libs: ["amemdiff_lib"],
+}
