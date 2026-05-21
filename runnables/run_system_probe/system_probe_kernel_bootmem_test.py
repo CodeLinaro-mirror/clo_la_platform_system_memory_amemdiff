@@ -17,6 +17,7 @@
 
 import unittest
 from unittest.mock import MagicMock, patch
+from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_kernel_bootmem import (
     SystemProbeKernelBootmem)
 
@@ -182,6 +183,11 @@ class SystemProbeKernelBootmemTest(unittest.TestCase):
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         # Act
         # pylint: disable=protected-access
         probe._insert_data_into_db(
@@ -192,11 +198,10 @@ class SystemProbeKernelBootmemTest(unittest.TestCase):
                 "swiotlb_sz_kb": 0, "crashkernel_sz_kb": 0,
                 "remaining_reserved_mem": 0, "total_kernel_memory": 0
             },
-            device_name="test device",
+            device=mock_device,
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=1,
-            database_connection=mock_conn,
         )
 
         # Assert

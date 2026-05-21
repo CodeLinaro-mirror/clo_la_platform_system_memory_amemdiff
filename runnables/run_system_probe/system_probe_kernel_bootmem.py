@@ -19,7 +19,7 @@ from datetime import datetime
 import sqlite3
 import re
 import sys
-from typing import Dict, Any
+from typing import Dict
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
@@ -262,90 +262,91 @@ class SystemProbeKernelBootmem(SystemProbe):
             "remaining_reserved_mem": remaining_reserved_mem,
             "total_kernel_memory": total_kernel_memory,
         }
+
         self._insert_data_into_db(
             parsed_data,
-            android_device.device_name,
+            android_device,
             workload.name,
             reboot_count,
             probe_sample_count,
-            android_device.database_connection,
         )
 
-    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
-        parsed_data: Dict[str, Any],
-        device_name: str,
+        parsed_data: Dict[str, str | int | float],
+        device: AndroidDevice,
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
-        database_connection: sqlite3.Connection,
     ) -> None:
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
-        device_name = device_name.replace(' ', '_')
+        device_name = device.device_name.replace(" ", "_")
 
         # Create DB if it doesn't exist
-        cursor = database_connection.cursor()
-        cursor.execute(
-            """\
-            CREATE TABLE IF NOT EXISTS kernel_bootmem (
-                id INTEGER PRIMARY KEY,
-                timestamp TEXT NOT NULL,
-                reboot_count INTEGER NOT NULL,
-                probe_sample_count INTEGER NOT NULL,
-                device_name TEXT NOT NULL,
-                workload_name TEXT,
-                ramdisk_sz_kb INTEGER,
-                carveouts_sz_kb INTEGER,
-                memmap_sz_kb INTEGER,
-                early_large_system_hash_sz_kb INTEGER,
-                early_pcpu_sz_kb INTEGER,
-                kfence_pool_sz_kb INTEGER,
-                log_buf_len_kb INTEGER,
-                swiotlb_sz_kb INTEGER,
-                crashkernel_sz_kb INTEGER,
-                remaining_reserved_mem INTEGER,
-                total_kernel_memory INTEGER
-            )""")
-        row_data = (
-            timestamp,
-            reboot_count,
-            probe_sample_count,
-            device_name,
-            workload_name,
-            parsed_data["ramdisk_sz_kb"],
-            parsed_data["carveouts_sz_kb"],
-            parsed_data["memmap_sz_kb"],
-            parsed_data["early_large_system_hash_sz_kb"],
-            parsed_data["early_pcpu_sz_kb"],
-            parsed_data["kfence_pool_sz_kb"],
-            parsed_data["log_buf_len_kb"],
-            parsed_data["swiotlb_sz_kb"],
-            parsed_data["crashkernel_sz_kb"],
-            parsed_data["remaining_reserved_mem"],
-            parsed_data["total_kernel_memory"],
-        )
-        insert_into_column_placeholders = (
-            ", ".join(["?"] * len(row_data))
-        )
-        sql = f"""\
-        INSERT INTO kernel_bootmem (
-            timestamp,
-            reboot_count,
-            probe_sample_count,
-            device_name,
-            workload_name,
-            ramdisk_sz_kb,
-            carveouts_sz_kb,
-            memmap_sz_kb,
-            early_large_system_hash_sz_kb,
-            early_pcpu_sz_kb,
-            kfence_pool_sz_kb,
-            log_buf_len_kb,
-            swiotlb_sz_kb,
-            crashkernel_sz_kb,
-            remaining_reserved_mem,
-            total_kernel_memory
-        ) VALUES ({insert_into_column_placeholders})
-        """
-        cursor.execute(sql, row_data)
+        with device.db_lock:
+            cursor = device.db_connection.cursor()
+            cursor.execute(
+                """\
+                CREATE TABLE IF NOT EXISTS kernel_bootmem (
+                    id INTEGER PRIMARY KEY,
+                    timestamp TEXT NOT NULL,
+                    reboot_count INTEGER NOT NULL,
+                    probe_sample_count INTEGER NOT NULL,
+                    device_name TEXT NOT NULL,
+                    workload_name TEXT,
+                    ramdisk_sz_kb INTEGER,
+                    carveouts_sz_kb INTEGER,
+                    memmap_sz_kb INTEGER,
+                    early_large_system_hash_sz_kb INTEGER,
+                    early_pcpu_sz_kb INTEGER,
+                    kfence_pool_sz_kb INTEGER,
+                    log_buf_len_kb INTEGER,
+                    swiotlb_sz_kb INTEGER,
+                    crashkernel_sz_kb INTEGER,
+                    remaining_reserved_mem INTEGER,
+                    total_kernel_memory INTEGER
+                )""")
+            row_data = (
+                timestamp,
+                reboot_count,
+                probe_sample_count,
+                device_name,
+                workload_name,
+                parsed_data["ramdisk_sz_kb"],
+                parsed_data["carveouts_sz_kb"],
+                parsed_data["memmap_sz_kb"],
+                parsed_data["early_large_system_hash_sz_kb"],
+                parsed_data["early_pcpu_sz_kb"],
+                parsed_data["kfence_pool_sz_kb"],
+                parsed_data["log_buf_len_kb"],
+                parsed_data["swiotlb_sz_kb"],
+                parsed_data["crashkernel_sz_kb"],
+                parsed_data["remaining_reserved_mem"],
+                parsed_data["total_kernel_memory"],
+            )
+            insert_into_column_placeholders = (
+                ", ".join(["?"] * len(row_data))
+            )
+            sql = f"""\
+            INSERT INTO kernel_bootmem (
+                timestamp,
+                reboot_count,
+                probe_sample_count,
+                device_name,
+                workload_name,
+                ramdisk_sz_kb,
+                carveouts_sz_kb,
+                memmap_sz_kb,
+                early_large_system_hash_sz_kb,
+                early_pcpu_sz_kb,
+                kfence_pool_sz_kb,
+                log_buf_len_kb,
+                swiotlb_sz_kb,
+                crashkernel_sz_kb,
+                remaining_reserved_mem,
+                total_kernel_memory
+            ) VALUES ({insert_into_column_placeholders})
+            """
+            cursor.execute(sql, row_data)
+            device.db_connection.commit()
+        # end with device.db_lock

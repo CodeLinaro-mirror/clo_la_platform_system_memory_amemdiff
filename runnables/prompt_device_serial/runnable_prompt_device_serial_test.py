@@ -16,6 +16,7 @@
 #
 import unittest
 import sqlite3
+import threading
 from unittest.mock import patch, MagicMock
 from runnables.prompt_device_serial.runnable_prompt_device_serial import process
 from runnables.runnable_data import RunnableData
@@ -25,6 +26,7 @@ from adb import AdbError
 
 class RunnablePromptDeviceSerialTest(unittest.TestCase):
     def setUp(self):
+        self.db_lock = threading.Lock()
         self.db_connection = sqlite3.connect(":memory:")
         self.progress_updater = MagicMock()
         self.logger = MagicMock()
@@ -47,7 +49,8 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
 
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="12345",
             device_name="test_device",
             adb=mock_adb,
@@ -82,7 +85,8 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
 
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial=None,
             device_name="test_device",
             adb=mock_adb,
@@ -116,7 +120,8 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
 
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="12345",
             device_name="test_device",
             adb=mock_adb,

@@ -20,6 +20,7 @@ from __future__ import annotations
 import time
 import logging
 import sqlite3
+import threading
 from typing import Optional, Final, TYPE_CHECKING
 
 from adb import Adb, AdbError
@@ -43,7 +44,8 @@ class AndroidDevice:
     def __init__(
         self,
         *,
-        database_connection: sqlite3.Connection,
+        db_lock: threading.Lock,
+        db_connection: sqlite3.Connection,
         device_name: str,
         serial: str,
         adb: Adb,
@@ -63,7 +65,8 @@ class AndroidDevice:
         self.logger = logger
         # Serial setter triggers ADBs command to fetch device details.
         self.serial = serial
-        self.database_connection = database_connection
+        self.db_lock = db_lock
+        self.db_connection = db_connection
         self._record_device_details_in_sqlite_db()
         self.post_boot_logcat_log: Optional[str] = None
         self.reboot_settle_period_seconds: int = REBOOT_SETTLE_PERIOD_SECONDS
@@ -109,33 +112,33 @@ class AndroidDevice:
             self.build_fingerprint = ""
 
     def _record_device_details_in_sqlite_db(self):
-        cursor = self.database_connection.cursor()
-        cursor.execute(
-            """\
-            CREATE TABLE IF NOT EXISTS device_details (
-                id INTEGER PRIMARY KEY,
-                device_name TEXT NOT NULL,
-                serial TEXT,
-                page_size INTEGER,
-                build_fingerprint TEXT
-            )""")
-        cursor.execute(
-            """\
-            INSERT INTO device_details (
-                device_name,
-                serial,
-                page_size,
-                build_fingerprint
-            ) VALUES (?, ?, ?, ?)
-            """,
-            (
-                self.device_name,
-                self.serial,
-                self.page_size,
-                self.build_fingerprint,
-            ),
-        )
-        self.database_connection.commit()
+        with self.db_lock:
+            cursor = self.db_connection.cursor()
+            cursor.execute(
+                """\
+                CREATE TABLE IF NOT EXISTS device_details (
+                    id INTEGER PRIMARY KEY,
+                    device_name TEXT NOT NULL,
+                    serial TEXT,
+                    page_size INTEGER,
+                    build_fingerprint TEXT
+                )""")
+            cursor.execute(
+                """\
+                INSERT INTO device_details (
+                    device_name,
+                    serial,
+                    page_size,
+                    build_fingerprint
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (
+                    self.device_name,
+                    self.serial,
+                    self.page_size,
+                    self.build_fingerprint,
+                ))
+            self.db_connection.commit()
 
     def __str__(self) -> str:
         return (

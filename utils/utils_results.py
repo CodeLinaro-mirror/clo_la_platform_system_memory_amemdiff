@@ -17,6 +17,7 @@
 import csv
 import os
 import sqlite3
+import threading
 from typing import List, Any, Tuple
 from utils.utils import list_to_markdown_table
 
@@ -28,48 +29,55 @@ TABLE_NAMES = [
 
 
 def write_device_details_file(
+    *,
     output_directory: str,
     database_connection: sqlite3.Connection,
+    db_lock: threading.Lock,
 ) -> None:
-    cursor = database_connection.cursor()
-    cursor.execute("""\
-    SELECT
-      device_name,
-      serial,
-      page_size,
-      build_fingerprint
-    FROM device_details
-    """)
-    headers = [description[0] for description in cursor.description]
-    rows = cursor.fetchall()
-    output_file = os.path.join(output_directory, "device_details.csv")
-    with open(output_file, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(headers)
-        writer.writerows(rows)
+    with db_lock:
+        cursor = database_connection.cursor()
+        cursor.execute("""\
+        SELECT
+          device_name,
+          serial,
+          page_size,
+          build_fingerprint
+        FROM device_details
+        """)
+        headers = [description[0] for description in cursor.description]
+        rows = cursor.fetchall()
+        output_file = os.path.join(output_directory, "device_details.csv")
+        with open(output_file, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(headers)
+            writer.writerows(rows)
 
 
 def write_all_results(
+    *,
     output_directory: str,
     database_connection: sqlite3.Connection,
+    db_lock: threading.Lock,
 ):
     """Write all results to the output directory."""
-    # All raw results.
-    _write_all_n_runs(output_directory, database_connection)
 
-    # Aggregates.
-    _write_aggregate_proc_meminfo(output_directory, database_connection)
-    _write_aggregate_dumpsys_meminfo(output_directory, database_connection)
-    _write_aggregate_procrank(output_directory, database_connection)
-    _write_aggregate_showmap(output_directory, database_connection)
+    with db_lock:
+        # All raw results.
+        _write_all_n_runs(output_directory, database_connection)
 
-    # Aggregate diffs across devices.
-    _write_aggregate_diffs_proc_meminfo(output_directory, database_connection)
-    _write_aggregate_diffs_procrank(output_directory, database_connection)
-    _write_aggregate_diffs_showmap(output_directory, database_connection)
+        # Aggregates.
+        _write_aggregate_proc_meminfo(output_directory, database_connection)
+        _write_aggregate_dumpsys_meminfo(output_directory, database_connection)
+        _write_aggregate_procrank(output_directory, database_connection)
+        _write_aggregate_showmap(output_directory, database_connection)
 
-    # Memory overview/summary.
-    _write_results_summary(output_directory, database_connection)
+        # Aggregate diffs across devices.
+        _write_aggregate_diffs_proc_meminfo(output_directory, database_connection)
+        _write_aggregate_diffs_procrank(output_directory, database_connection)
+        _write_aggregate_diffs_showmap(output_directory, database_connection)
+
+        # Memory overview/summary.
+        _write_results_summary(output_directory, database_connection)
 
 
 def _write_aggregate_proc_meminfo(

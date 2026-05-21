@@ -17,7 +17,7 @@
 
 from datetime import datetime
 import sqlite3
-from typing import Any, Dict
+from typing import Dict
 
 from adb import AdbError
 from android_device import AndroidDevice
@@ -63,17 +63,16 @@ class SystemProbeProcrank(SystemProbe):
 
         self._insert_data_into_db(
             parsed_data,
-            android_device.device_name,
+            android_device,
             workload.name,
             reboot_count,
             probe_sample_count,
-            android_device.database_connection,
         )
 
     def _parse_procrank(
         self,
         procrank_output: str,
-    ) -> Dict[str, Dict[str, Any]]:
+    ) -> Dict[str, Dict[str, str | int | float]]:
         lines = procrank_output.strip().split("\n")
         entries = {}
         header_found = False
@@ -123,7 +122,7 @@ class SystemProbeProcrank(SystemProbe):
         return entries
 
     def _execute_and_parse_procrank(
-        self, device: AndroidDevice) -> Dict[str, Dict[str, Any]] | None:
+        self, device: AndroidDevice) -> Dict[str, Dict[str, str | int | float]] | None:
         """Executes 'adb shell procrank' and parses the output."""
         try:
             result = device.adb_command(["shell", "procrank"])
@@ -135,79 +134,79 @@ class SystemProbeProcrank(SystemProbe):
                   "Try `adb shell procrank` to check.")
             return None
 
-    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
-        parsed_data: Dict[str, int],
-        device_name: str,
+        parsed_data: Dict[str, Dict[str, str | int | float]],
+        device: AndroidDevice,
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
-        database_connection: sqlite3.Connection,
     ):
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
-        device_name = device_name.replace(' ', '_')
+        device_name = device.device_name.replace(" ", "_")
 
         # Create DB if it doesn't exist
-        cursor = database_connection.cursor()
-        cursor.execute("""\
-        CREATE TABLE IF NOT EXISTS procrank (
-            id INTEGER PRIMARY KEY,
-            timestamp TEXT NOT NULL,
-            reboot_count INTEGER NOT NULL,
-            probe_sample_count INTEGER NOT NULL,
-            device_name TEXT NOT NULL,
-            workload_name TEXT,
-            cmdline TEXT NOT NULL,
-            pid INTEGER,
-            vss INTEGER,
-            rss INTEGER,
-            pss INTEGER,
-            uss INTEGER,
-            swap INTEGER,
-            pswap INTEGER,
-            uswap INTEGER,
-            zswap INTEGER
-        )""")
+        with device.db_lock:
+            cursor = device.db_connection.cursor()
+            cursor.execute("""\
+            CREATE TABLE IF NOT EXISTS procrank (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                reboot_count INTEGER NOT NULL,
+                probe_sample_count INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                workload_name TEXT,
+                cmdline TEXT NOT NULL,
+                pid INTEGER,
+                vss INTEGER,
+                rss INTEGER,
+                pss INTEGER,
+                uss INTEGER,
+                swap INTEGER,
+                pswap INTEGER,
+                uswap INTEGER,
+                zswap INTEGER
+            )""")
 
-        for key, value in parsed_data.items():
-            cursor.execute(
-                """\
-                INSERT INTO procrank (
-                    timestamp,
-                    reboot_count,
-                    probe_sample_count,
-                    device_name,
-                    workload_name,
-                    cmdline,
-                    pid,
-                    vss,
-                    rss,
-                    pss,
-                    uss,
-                    swap,
-                    pswap,
-                    uswap,
-                    zswap
+            for key, value in parsed_data.items():
+                cursor.execute(
+                    """\
+                    INSERT INTO procrank (
+                        timestamp,
+                        reboot_count,
+                        probe_sample_count,
+                        device_name,
+                        workload_name,
+                        cmdline,
+                        pid,
+                        vss,
+                        rss,
+                        pss,
+                        uss,
+                        swap,
+                        pswap,
+                        uswap,
+                        zswap
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        timestamp,
+                        reboot_count,
+                        probe_sample_count,
+                        device_name,
+                        workload_name,
+                        key,
+                        value["pid"],
+                        value["vss"],
+                        value["rss"],
+                        value["pss"],
+                        value["uss"],
+                        value["swap"],
+                        value["pswap"],
+                        value["uswap"],
+                        value["zswap"]
+                    ),
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    timestamp,
-                    reboot_count,
-                    probe_sample_count,
-                    device_name,
-                    workload_name,
-                    key,
-                    value["pid"],
-                    value["vss"],
-                    value["rss"],
-                    value["pss"],
-                    value["uss"],
-                    value["swap"],
-                    value["pswap"],
-                    value["uswap"],
-                    value["zswap"]
-                ),
-            )
-        database_connection.commit()
+            device.db_connection.commit()
+        # end with device.db_lock

@@ -16,6 +16,7 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
+from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_procrank import SystemProbeProcrank
 
 # pylint: disable=protected-access
@@ -61,6 +62,11 @@ class SystemProbeProcrankTest(unittest.TestCase):
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test_device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         parsed_data = {
             "system_server": {
                 "pid": 1234, "vss": 1000, "rss": 500, "pss": 250, "uss": 200,
@@ -72,11 +78,10 @@ class SystemProbeProcrankTest(unittest.TestCase):
         # Act
         probe._insert_data_into_db(
             parsed_data=parsed_data,
-            device_name="test_device",
+            device=mock_device,
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=2,
-            database_connection=mock_conn,
         )
 
         # Assert
@@ -107,6 +112,11 @@ class SystemProbeProcrankTest(unittest.TestCase):
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         # Act
         probe._insert_data_into_db(
             parsed_data={
@@ -115,11 +125,10 @@ class SystemProbeProcrankTest(unittest.TestCase):
                     "swap": 0, "pswap": 0, "uswap": 0, "zswap": 0
                 }
             },
-            device_name="test device",
+            device=mock_device,
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=1,
-            database_connection=mock_conn,
         )
 
         # Assert

@@ -17,6 +17,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 from adb import AdbError
+from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_showmap import SystemProbeShowmap
 
 # pylint: disable=protected-access
@@ -140,6 +141,11 @@ class SystemProbeShowmapTest(unittest.TestCase):
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test_device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         parsed_data = {
             "TOTAL": {
                 "virtual_size": 100, "RSS": 50, "PSS": 25, "shared_clean": 1,
@@ -152,12 +158,11 @@ class SystemProbeShowmapTest(unittest.TestCase):
         }
 
         probe._insert_data_into_db(
-            device_name="test_device",
+            device=mock_device,
             parsed_data=parsed_data,
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=2,
-            database_connection=mock_conn,
         )
 
         mock_conn.commit.assert_called_once()
@@ -193,6 +198,12 @@ class SystemProbeShowmapTest(unittest.TestCase):
         mock_conn = MagicMock()
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
+
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test_device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         object_name = (
             "/data/app/~~abcdefghijklmnop==/com.proximabeta.mf.uamo-"
             "abcdefghijklmnopqrstuvwxyz==/lib/arm64/libGPM.so"
@@ -210,12 +221,11 @@ class SystemProbeShowmapTest(unittest.TestCase):
         }
 
         probe._insert_data_into_db(
-            device_name="test_device",
+            device=mock_device,
             parsed_data=parsed_data,
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=2,
-            database_connection=mock_conn,
         )
 
         mock_conn.commit.assert_called_once()
@@ -244,9 +254,14 @@ class SystemProbeShowmapTest(unittest.TestCase):
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         # Act
         probe._insert_data_into_db(
-            device_name="test device",
+            device=mock_device,
             parsed_data={
                 "a": {
                     "virtual_size": 0, "RSS": 0, "PSS": 0,
@@ -261,7 +276,6 @@ class SystemProbeShowmapTest(unittest.TestCase):
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=1,
-            database_connection=mock_conn,
         )
 
         # Assert

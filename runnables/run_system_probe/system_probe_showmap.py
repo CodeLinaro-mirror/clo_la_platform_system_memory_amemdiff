@@ -136,12 +136,11 @@ class SystemProbeShowmap(SystemProbe):
         else:
             parsed_data = self._parse_showmap_output(raw_showmap_output)
             self._insert_data_into_db(
-                android_device.device_name,
+                android_device,
                 parsed_data,
                 workload.name,
                 reboot_count,
                 probe_sample_count,
-                android_device.database_connection,
             )
 
     def _execute_showmap(self, device: AndroidDevice, process_name: str) -> str | None:
@@ -233,120 +232,120 @@ class SystemProbeShowmap(SystemProbe):
 
         return parsed_data
 
-    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
-        device_name: str,
+        device: AndroidDevice,
         parsed_data: Dict[str, int],
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
-        database_connection: sqlite3.Connection,
     ):
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
-        device_name = device_name.replace(' ', '_')
+        device_name = device.device_name.replace(" ", "_")
 
         # Create DB if it doesn't exist
-        cursor = database_connection.cursor()
-        cursor.execute("""\
-        CREATE TABLE IF NOT EXISTS showmap (
-            id INTEGER PRIMARY KEY,
-            timestamp TEXT NOT NULL,
-            reboot_count INTEGER NOT NULL,
-            probe_sample_count INTEGER NOT NULL,
-            device_name TEXT NOT NULL,
-            workload_name TEXT,
-            object_name TEXT,
-            process_name TEXT,
-            library_name TEXT,
-            virtual_size INTEGER,
-            RSS INTEGER,
-            PSS INTEGER,
-            shared_clean INTEGER,
-            shared_dirty INTEGER,
-            private_clean INTEGER,
-            private_dirty INTEGER,
-            swap INTEGER,
-            swapPSS INTEGER,
-            Anon_HugePages INTEGER,
-            Shmem_PmdMapped INTEGER,
-            File_PmdMapped INTEGER,
-            Shared_Hugetlb INTEGER,
-            Private_Hugetlb INTEGER,
-            Locked INTEGER,
-            object_count INTEGER
-        )""")
+        with device.db_lock:
+            cursor = device.db_connection.cursor()
+            cursor.execute("""\
+            CREATE TABLE IF NOT EXISTS showmap (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                reboot_count INTEGER NOT NULL,
+                probe_sample_count INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                workload_name TEXT,
+                object_name TEXT,
+                process_name TEXT,
+                library_name TEXT,
+                virtual_size INTEGER,
+                RSS INTEGER,
+                PSS INTEGER,
+                shared_clean INTEGER,
+                shared_dirty INTEGER,
+                private_clean INTEGER,
+                private_dirty INTEGER,
+                swap INTEGER,
+                swapPSS INTEGER,
+                Anon_HugePages INTEGER,
+                Shmem_PmdMapped INTEGER,
+                File_PmdMapped INTEGER,
+                Shared_Hugetlb INTEGER,
+                Private_Hugetlb INTEGER,
+                Locked INTEGER,
+                object_count INTEGER
+            )""")
 
-        for object_name, value in parsed_data.items():
-            process_name = object_name
-            library_name = object_name
-            if "==" in object_name:
-                process_name_matches = re.findall(r"==(.*)-.*==", object_name)
-                process_name = (
-                    process_name_matches[0]
-                    if process_name_matches
-                    else object_name
+            for object_name, value in parsed_data.items():
+                process_name = object_name
+                library_name = object_name
+                if "==" in object_name:
+                    process_name_matches = re.findall(r"==(.*)-.*==", object_name)
+                    process_name = (
+                        process_name_matches[0]
+                        if process_name_matches
+                        else object_name
+                    )
+                    library_name_matches = re.findall(r".*==(.*)", object_name)
+                    library_name = (
+                        library_name_matches[0] if
+                        library_name_matches else
+                        object_name
+                    )
+                row_data = (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    object_name,
+                    process_name,
+                    library_name,
+                    value["virtual_size"],
+                    value["RSS"],
+                    value["PSS"],
+                    value["shared_clean"],
+                    value["shared_dirty"],
+                    value["private_clean"],
+                    value["private_dirty"],
+                    value["swap"],
+                    value["swapPSS"],
+                    value["Anon_HugePages"],
+                    value["Shmem_PmdMapped"],
+                    value["File_PmdMapped"],
+                    value["Shared_Hugetlb"],
+                    value["Private_Hugetlb"],
+                    value["Locked"],
+                    value["object_count"],
                 )
-                library_name_matches = re.findall(r".*==(.*)", object_name)
-                library_name = (
-                    library_name_matches[0] if
-                    library_name_matches else
-                    object_name
-                )
-            row_data = (
-                timestamp,
-                reboot_count,
-                probe_sample_count,
-                device_name,
-                workload_name,
-                object_name,
-                process_name,
-                library_name,
-                value["virtual_size"],
-                value["RSS"],
-                value["PSS"],
-                value["shared_clean"],
-                value["shared_dirty"],
-                value["private_clean"],
-                value["private_dirty"],
-                value["swap"],
-                value["swapPSS"],
-                value["Anon_HugePages"],
-                value["Shmem_PmdMapped"],
-                value["File_PmdMapped"],
-                value["Shared_Hugetlb"],
-                value["Private_Hugetlb"],
-                value["Locked"],
-                value["object_count"],
-            )
-            insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
-            sql = f"""\
-            INSERT INTO showmap (
-                timestamp,
-                reboot_count,
-                probe_sample_count,
-                device_name,
-                workload_name,
-                object_name,
-                process_name,
-                library_name,
-                virtual_size,
-                RSS,
-                PSS,
-                shared_clean,
-                shared_dirty,
-                private_clean,
-                private_dirty,
-                swap,
-                swapPSS,
-                Anon_HugePages,
-                Shmem_PmdMapped,
-                File_PmdMapped,
-                Shared_Hugetlb,
-                Private_Hugetlb,
-                Locked,
-                object_count
-            ) VALUES ({insert_into_column_placeholders})
-            """
-            cursor.execute(sql, row_data)
-        database_connection.commit()
+                insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
+                sql = f"""\
+                INSERT INTO showmap (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    object_name,
+                    process_name,
+                    library_name,
+                    virtual_size,
+                    RSS,
+                    PSS,
+                    shared_clean,
+                    shared_dirty,
+                    private_clean,
+                    private_dirty,
+                    swap,
+                    swapPSS,
+                    Anon_HugePages,
+                    Shmem_PmdMapped,
+                    File_PmdMapped,
+                    Shared_Hugetlb,
+                    Private_Hugetlb,
+                    Locked,
+                    object_count
+                ) VALUES ({insert_into_column_placeholders})
+                """
+                cursor.execute(sql, row_data)
+            device.db_connection.commit()
+        # end with device.db_lock
