@@ -23,6 +23,7 @@ import sys
 from typing import Dict
 
 from android_device import AndroidDevice
+from adb import Adb
 from run_config import get_run_config
 from runnables.apply_device_configs.device_configs import (
     AVAILABLE_DEVICE_CONFIGS)
@@ -215,12 +216,14 @@ def main(args: argparse.Namespace):
             "secondDevice/0.0.0.0:1234."
         )
     android_devices = []
+    adb = Adb()
     for device_name, serial in args.devices.items():
         android_devices.append(
             AndroidDevice(
-                run_config.database_connection,
-                device_name,
-                serial,
+                database_connection=run_config.database_connection,
+                device_name=device_name,
+                serial=serial,
+                adb=adb,
             )
         )
 

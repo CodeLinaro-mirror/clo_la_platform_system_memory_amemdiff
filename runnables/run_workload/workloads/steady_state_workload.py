@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING
 # Type hints are good but cause circular reference errors.
 if TYPE_CHECKING:
     from runnables.runnable_data import RunnableData
+    from android_device import AndroidDevice
 
 import time
 
 from runnables.run_workload.workloads.workload_interface import Workload
-from adb import Adb
 # pylint: enable=wrong-import-position
 
 
@@ -44,7 +44,7 @@ class SteadyStateWorkload(Workload):
     def _run_workload(self, runnable_data: RunnableData) -> None:
         """Closes all running apps to reach a steady state."""
         self._ensure_running_apps_are_closed(
-            runnable_data.android_device_not_null.serial)
+            runnable_data.android_device_not_null)
         time.sleep(10)
 
     def creates_new_process(self) -> bool:
@@ -57,12 +57,11 @@ class SteadyStateWorkload(Workload):
         Typically just close the app and return to the home screen.
         """
         self._ensure_running_apps_are_closed(
-            runnable_data.android_device_not_null.serial)
+            runnable_data.android_device_not_null)
 
-    def _ensure_running_apps_are_closed(self, serial: str) -> None:
+    def _ensure_running_apps_are_closed(self, device: AndroidDevice) -> None:
         """Ensures all running apps are closed."""
-        adb = Adb(serial)
-        adb.adb_command(["shell", "am", "force-stop", "all"])
-        adb.adb_command(["shell", "am", "force-stop", "current"])
-        adb.adb_command(["shell", "am", "kill", "all"])
-        adb.adb_command(["shell", "am", "clear-recent-apps"])
+        device.adb_command(["shell", "am", "force-stop", "all"])
+        device.adb_command(["shell", "am", "force-stop", "current"])
+        device.adb_command(["shell", "am", "kill", "all"])
+        device.adb_command(["shell", "am", "clear-recent-apps"])

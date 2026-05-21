@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 import time
 
 from runnables.run_workload.workloads.workload_interface import Workload
-from adb import Adb
 # pylint: enable=wrong-import-position
 
 
@@ -41,8 +40,8 @@ class OpenCalendarWorkload(Workload):
 
     def _run_workload(self, runnable_data: RunnableData) -> None:
         """Opens the calendar app."""
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command([
+        device = runnable_data.android_device_not_null
+        device.adb_command([
             "shell",
             "am",
             "start",
@@ -63,7 +62,7 @@ class OpenCalendarWorkload(Workload):
 
         Typically just close the app and return to the home screen.
         """
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command(["shell", "am", "clear-recent-apps"])
-        adb.adb_command(
+        device = runnable_data.android_device_not_null
+        device.adb_command(["shell", "am", "clear-recent-apps"])
+        device.adb_command(
             ["shell", "am", "force-stop", "com.google.android.calendar"])

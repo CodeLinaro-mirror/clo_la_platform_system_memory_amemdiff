@@ -20,7 +20,6 @@ import sqlite3
 import re
 import sys
 from typing import Dict, Any
-from adb import Adb
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
@@ -47,14 +46,14 @@ class SystemProbeKernelBootmem(SystemProbe):
         self.logcat_log = ""
         self.page_sz_kb = 0
         self.kernel_meminit_stats = {}
-        self._adb = None
+        self._device = None
 
     def _get_page_sz_kb(self) -> int:
         """Gets the page size in KB."""
         if self.page_sz_kb:
             return self.page_sz_kb
 
-        page_sz_str = self._adb.adb_command(
+        page_sz_str = self._device.adb_command(
             ["shell", "getconf", "PAGE_SIZE"],
         ).stdout
         if not page_sz_str or not page_sz_str.isdigit():
@@ -95,14 +94,14 @@ class SystemProbeKernelBootmem(SystemProbe):
 
     def _get_memmap_sz_kb(self) -> int:
         """Gets the memmap size in KB."""
-        vmstat = self._adb.adb_command(["shell", "cat", "/proc/vmstat"]).stdout
+        vmstat = self._device.adb_command(["shell", "cat", "/proc/vmstat"]).stdout
         if vmstat:
             match = re.search(r"nr_memmap_boot_pages (\d+)", vmstat)
             if match:
                 return int(match.group(1)) * self._get_page_sz_kb()
 
         # Fallback for older kernels
-        zoneinfo = self._adb.adb_command(
+        zoneinfo = self._device.adb_command(
             ["shell", "cat", "/proc/zoneinfo"],
         ).stdout
         if not zoneinfo:
@@ -131,7 +130,7 @@ class SystemProbeKernelBootmem(SystemProbe):
 
     def _get_nr_cpus(self) -> int:
         """Gets the number of CPUs."""
-        nproc = self._adb.adb_command(["shell", "nproc", "--all"]).stdout
+        nproc = self._device.adb_command(["shell", "nproc", "--all"]).stdout
         return int(nproc) if nproc and nproc.isdigit() else 0
 
     def _get_early_pcpu_sz_kb(self) -> int:
@@ -217,7 +216,7 @@ class SystemProbeKernelBootmem(SystemProbe):
         probe_sample_count: int,
     ) -> None:
         """Fetches, parses, and stores kernel memory usage data."""
-        self._adb = Adb(android_device.serial)
+        self._device = android_device
         self.logcat_log = android_device.post_boot_logcat_log
         if not self.logcat_log:
             print(

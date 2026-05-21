@@ -19,7 +19,7 @@ from datetime import datetime
 import sqlite3
 from typing import Dict
 
-from adb import Adb, AdbError
+from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
@@ -53,8 +53,7 @@ class SystemProbeProcMeminfo(SystemProbe):
         probe_sample_count: int,
     ) -> None:
         """Fetches, parses, and stores /proc/meminfo data."""
-        adb = Adb(android_device.serial)
-        parsed_data = self._execute_and_parse_proc_meminfo(adb)
+        parsed_data = self._execute_and_parse_proc_meminfo(android_device)
 
         # Calculate mem_used.
         parsed_data["mem_used"] = (
@@ -100,18 +99,18 @@ class SystemProbeProcMeminfo(SystemProbe):
 
     def _execute_and_parse_proc_meminfo(
         self,
-        adb: Adb,
+        device: AndroidDevice,
     ) -> Dict[str, int] | None:
         """Executes 'adb shell cat /proc/meminfo' and parses the output.
 
         Args:
-          adb: adb connection object for the device under test.
+          device: AndroidDevice object for the device under test.
 
         Returns:
             A dictionary of the parsed data if successful, otherwise None.
         """
         try:
-            result = adb.adb_command(["shell", "cat", "/proc/meminfo"])
+            result = device.adb_command(["shell", "cat", "/proc/meminfo"])
             return self._parse_proc_meminfo(result.stdout)
         except AdbError as e:
             print(

@@ -19,7 +19,7 @@ from datetime import datetime
 import sqlite3
 from typing import Any, Dict
 
-from adb import Adb, AdbError
+from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
@@ -52,8 +52,7 @@ class SystemProbeProcrank(SystemProbe):
         probe_sample_count: int,
     ) -> None:
         """Fetches, parses, and stores procrank data."""
-        adb = Adb(android_device.serial)
-        parsed_data = self._execute_and_parse_procrank(adb)
+        parsed_data = self._execute_and_parse_procrank(android_device)
         if not parsed_data:
             print(
                 TerminalPrintColors.RED,
@@ -124,10 +123,10 @@ class SystemProbeProcrank(SystemProbe):
         return entries
 
     def _execute_and_parse_procrank(
-        self, adb: Adb) -> Dict[str, Dict[str, Any]] | None:
+        self, device: AndroidDevice) -> Dict[str, Dict[str, Any]] | None:
         """Executes 'adb shell procrank' and parses the output."""
         try:
-            result = adb.adb_command(["shell", "procrank"])
+            result = device.adb_command(["shell", "procrank"])
             return self._parse_procrank(result.stdout)
         except AdbError as e:
             print(f"\n\n========= Issue calling procrank =========\n\n"

@@ -15,25 +15,24 @@
 # limitations under the License.
 #
 from runnables.runnable_data import RunnableData
-from adb import Adb, prompt_for_device_serial, AdbError
+from adb import prompt_for_device_serial, AdbError
 
 
 def process(runnable_data: RunnableData):
     """Runnable to ensure a stable connection with the device."""
-    serial = runnable_data.android_device_not_null.serial
+    device = runnable_data.android_device_not_null
+    serial = device.serial
     if not serial:
         serial = prompt_for_device_serial()
-        runnable_data.android_device_not_null.serial = serial
-
-    adb = Adb(serial)
+        device.serial = serial
 
     while True:
         try:
             print(f"Checking status of device {serial}...")
-            state = adb.get_state()
+            state = device.get_state()
             if state == "device":
                 print("Device is connected. Attempting to run as root.")
-                adb.root()
+                device.root()
                 print("Successfully running as root.")
                 break
             raise AdbError(
@@ -46,5 +45,4 @@ def process(runnable_data: RunnableData):
             )
 
         serial = prompt_for_device_serial()
-        runnable_data.android_device_not_null.serial = serial
-        adb.serial = serial
+        device.serial = serial

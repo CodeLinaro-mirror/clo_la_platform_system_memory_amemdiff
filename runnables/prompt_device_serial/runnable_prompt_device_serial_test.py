@@ -16,7 +16,7 @@
 #
 import unittest
 import sqlite3
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from runnables.prompt_device_serial.runnable_prompt_device_serial import process
 from runnables.runnable_data import RunnableData
 from android_device import AndroidDevice
@@ -30,76 +30,94 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
     def tearDown(self):
         self.db_connection.close()
 
-    @patch("runnables.prompt_device_serial.runnable_prompt_device_serial.Adb")
     @patch(
         "runnables.prompt_device_serial.runnable_prompt_device_serial"
         ".prompt_for_device_serial"
     )
-    def test_process_device_already_connected(self, mock_prompt, mock_adb):
+    def test_process_device_already_connected(self, mock_prompt):
         """Tests that the runnable works when a device is already connected."""
+        mock_adb = MagicMock()
+        mock_adb.adb_command.side_effect = [
+            MagicMock(stdout="16384\n"), # PAGESIZE
+            MagicMock(stdout="test_fingerprint\n"), # fingerprint
+        ]
+        mock_adb.get_state.return_value = "device"
+
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
             database_connection=self.db_connection,
-            serial="12345"
+            serial="12345",
+            device_name="test_device",
+            adb=mock_adb,
         )
-        mock_adb_instance = mock_adb.return_value
-        mock_adb_instance.get_state.return_value = "device"
 
         process(runnable_data)
 
-        mock_adb.assert_called_once_with("12345")
-        mock_adb_instance.get_state.assert_called_once()
-        mock_adb_instance.root.assert_called_once()
+        mock_adb.get_state.assert_called_once_with("12345")
+        mock_adb.root.assert_called_once_with("12345", quiet_terminal_output=False)
         mock_prompt.assert_not_called()
 
-    @patch("runnables.prompt_device_serial.runnable_prompt_device_serial.Adb")
     @patch(
         "runnables.prompt_device_serial.runnable_prompt_device_serial"
         ".prompt_for_device_serial"
     )
     def test_process_device_not_initially_connected(
-        self, mock_prompt, mock_adb
+        self, mock_prompt
     ):
         """Test serial prompt when no device is connected."""
+        mock_adb = MagicMock()
+        mock_adb.adb_command.side_effect = [
+            MagicMock(stdout="16384\n"), # PAGESIZE 1
+            MagicMock(stdout="test_fingerprint\n"), # fingerprint 1
+            MagicMock(stdout="16384\n"), # PAGESIZE 2
+            MagicMock(stdout="test_fingerprint\n"), # fingerprint 2
+        ]
+        mock_adb.get_state.side_effect = ["offline", "device"]
+        mock_prompt.return_value = "54321"
+
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
             database_connection=self.db_connection,
-            serial=None
+            serial=None,
+            device_name="test_device",
+            adb=mock_adb,
         )
-        mock_prompt.return_value = "54321"
-        mock_adb_instance = mock_adb.return_value
-        mock_adb_instance.get_state.side_effect = ["offline", "device"]
-        mock_adb_instance.root.return_value = None
 
         process(runnable_data)
 
         self.assertEqual(mock_prompt.call_count, 2)
-        self.assertEqual(mock_adb.call_count, 1)
-        self.assertEqual(mock_adb_instance.get_state.call_count, 2)
-        mock_adb_instance.root.assert_called_once()
+        self.assertEqual(mock_adb.get_state.call_count, 2)
+        mock_adb.root.assert_called_once_with("54321", quiet_terminal_output=False)
 
-    @patch("runnables.prompt_device_serial.runnable_prompt_device_serial.Adb")
     @patch(
         "runnables.prompt_device_serial.runnable_prompt_device_serial"
         ".prompt_for_device_serial"
     )
-    def test_process_adb_error(self, mock_prompt, mock_adb):
+    def test_process_adb_error(self, mock_prompt):
         """Tests that the runnable can handle an AdbError."""
-        runnable_data = RunnableData()
-        runnable_data.android_device = AndroidDevice(
-            database_connection=self.db_connection,
-            serial="12345"
-        )
-        mock_adb_instance = mock_adb.return_value
-        mock_adb_instance.get_state.side_effect = [
+        mock_adb = MagicMock()
+        mock_adb.adb_command.side_effect = [
+            MagicMock(stdout="16384\n"), # PAGESIZE 1
+            MagicMock(stdout="test_fingerprint\n"), # fingerprint 1
+            MagicMock(stdout="16384\n"), # PAGESIZE 2
+            MagicMock(stdout="test_fingerprint\n"), # fingerprint 2
+        ]
+        mock_adb.get_state.side_effect = [
             AdbError("some error"), "device"]
         mock_prompt.return_value = "54321"
 
+        runnable_data = RunnableData()
+        runnable_data.android_device = AndroidDevice(
+            database_connection=self.db_connection,
+            serial="12345",
+            device_name="test_device",
+            adb=mock_adb,
+        )
+
         process(runnable_data)
 
-        mock_adb.assert_called_once_with("12345")
-        self.assertEqual(mock_adb_instance.get_state.call_count, 2)
-        mock_adb_instance.root.assert_called_once()
+        self.assertEqual(mock_adb.get_state.call_count, 2)
+        mock_adb.root.assert_called_once_with("54321", quiet_terminal_output=False)
         mock_prompt.assert_called_once()
 
 

@@ -35,14 +35,6 @@ class Adb:
     _adb_path: Optional[str] = None
     _fastboot_path: Optional[str] = None
 
-    def __init__(self, serial: Optional[str] = None):
-        """Initializes the Adb object."""
-        self.serial = serial
-        if Adb._adb_path is None:
-            Adb._adb_path = Adb._find_executable("adb")
-        if Adb._fastboot_path is None:
-            Adb._fastboot_path = Adb._find_executable("fastboot")
-
     @staticmethod
     def _run_command(
         cmd: List[str],
@@ -107,16 +99,12 @@ class Adb:
                 )
 
     def adb_command(
-        self,
-        command: List[str], **kwargs,
+        self, command: List[str], *, serial: str, **kwargs,
     ) -> subprocess.CompletedProcess:
         """Runs an adb command for the specified device."""
         if Adb._adb_path is None:
             Adb._adb_path = Adb._find_executable("adb")
-        cmd = [Adb._adb_path]
-        if self.serial:
-            cmd.extend(["-s", self.serial])
-        cmd.extend(command)
+        cmd = [Adb._adb_path, "-s", serial, *command]
         return Adb._run_command(cmd, **kwargs)
 
     def fastboot_command(
@@ -130,49 +118,49 @@ class Adb:
         cmd.extend(command)
         return Adb._run_command(cmd, **kwargs)
 
-    def root(self, *, quiet_terminal_output = False) -> None:
+    def root(self, serial: str, *, quiet_terminal_output = False) -> None:
         """Restart adbd with root permissions."""
-        if not self.serial:
+        if not serial:
             raise AdbError("Device serial not set to run root command.")
         if not quiet_terminal_output:
             print("Attempting to run ADB as root...")
-        result = self.adb_command(["root"], check=False)
+        result = self.adb_command(["root"], serial=serial, check=False)
         if result.returncode != 0:
             raise AdbError(
                 f"Failed to restart in root mode: {result.stderr.strip()}")
         if "restarting" in result.stdout:
             print("ADB is running as root.")
             print("Waiting for device to reconnect...")
-            self.adb_command(["wait-for-device"])
+            self.adb_command(["wait-for-device"], serial=serial)
             print("Device reconnected.")
         elif "timeout expired" in result.stdout:
             raise AdbError("`adb root` timed out.")
 
-    def get_state(self) -> str:
+    def get_state(self, serial: str) -> str:
         """Gets the device state."""
-        if not self.serial:
+        if not serial:
             raise AdbError("Device serial not set to get device state.")
-        return self.adb_command(["get-state"]).stdout.strip()
+        return self.adb_command(["get-state"], serial=serial).stdout.strip()
 
-    def wait_for_device_with_serial(self, timeout: int = 300):
+    def wait_for_device(self, serial: str, timeout: int = 300):
         """Waits for the device with the given serial to be available."""
-        if not self.serial:
+        if not serial:
             raise AdbError("Device serial not set.")
 
-        print(f"Waiting for device {self.serial} to be online...")
+        print(f"Waiting for device {serial} to be online...")
         start_time = time.time()
         while time.time() - start_time < timeout:
             try:
-                state = self.get_state()
+                state = self.get_state(serial)
                 if state == 'device':
-                    print(f"Device {self.serial} is online.")
+                    print(f"Device {serial} is online.")
                     return
             except AdbError:
                 # Ignore errors while polling
                 pass
             time.sleep(5)
         raise AdbError(
-            f"Timeout waiting for device {self.serial} to be online.")
+            f"Timeout waiting for device {serial} to be online.")
 
     @staticmethod
     def list_devices() -> Dict[str, Any]:

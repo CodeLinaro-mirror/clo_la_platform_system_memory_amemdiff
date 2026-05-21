@@ -13,10 +13,9 @@ class AndroidDeviceTest(unittest.TestCase):
     def tearDown(self):
         self.db_connection.close()
 
-    @patch("android_device.Adb")
-    def test_serial_setter_and_page_size(self, mock_adb):
-        mock_adb_instance = mock_adb.return_value
-        mock_adb_instance.adb_command.side_effect = [
+    def test_serial_setter_and_page_size(self):
+        mock_adb = MagicMock()
+        mock_adb.adb_command.side_effect = [
             MagicMock(stdout="16384\n"),
             MagicMock(stdout="test_fingerprint\n"),
         ]
@@ -25,31 +24,30 @@ class AndroidDeviceTest(unittest.TestCase):
             database_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
+            adb=mock_adb,
         )
 
         self.assertEqual(device.serial, "test_serial")
         self.assertEqual(device.page_size, 16384)
         self.assertEqual(device.build_fingerprint, "test_fingerprint")
 
-        mock_adb.assert_called_once_with("test_serial")
         expected_calls = [
-            call(["shell", "getconf", "PAGESIZE"]),
-            call(["shell", "getprop", "ro.build.fingerprint"]),
+            call(["shell", "getconf", "PAGESIZE"], serial="test_serial"),
+            call(["shell", "getprop", "ro.build.fingerprint"], serial="test_serial"),
         ]
-        mock_adb_instance.adb_command.assert_has_calls(expected_calls)
+        mock_adb.adb_command.assert_has_calls(expected_calls)
 
     # pylint: disable=unused-argument
     @patch("android_device.time.sleep")
-    @patch("android_device.Adb")
-    def test_reboot_records_logcat(self, mock_adb, mock_sleep):
+    def test_reboot_records_logcat(self, mock_sleep):
         """Tests that logcat is recorded after reboot."""
-        mock_adb_instance = mock_adb.return_value
+        mock_adb = MagicMock()
         logcat_reboot_output = textwrap.dedent("""\
         [    0.000000] OF: reserved mem: 0x00000000dda10000..0x00000000dda1ffff (64 KiB) nomap non-reusable log_itmon
         [    0.000000] OF: reserved mem: 0x00000000dda20000..0x00000000de01ffff (6144 KiB) nomap non-reusable log_s2d_extract
         [    0.000000] OF: reserved mem: 0x00000000e0000000..0x00000000e37fffff (57344 KiB) nomap non-reusable sec_pt
         """)
-        mock_adb_instance.adb_command.side_effect = [
+        mock_adb.adb_command.side_effect = [
             MagicMock(stdout="16384\n"),
             MagicMock(stdout="some.test.build.fingerprint"),
             MagicMock(stdout=logcat_reboot_output),
@@ -58,6 +56,7 @@ class AndroidDeviceTest(unittest.TestCase):
             database_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
+            adb=mock_adb,
         )
 
         device.record_logcat_logs()
@@ -72,10 +71,8 @@ class AndroidDeviceTest(unittest.TestCase):
     @patch("runnables.run_workload.runnable_run_workload.process")
     @patch("runnables.run_workload.runnable_run_workload.post_process")
     @patch("runnables.run_system_probe.runnable_run_system_probe.process")
-    @patch("android_device.Adb")
     def test_fetch_and_store_memory_data_workflow(
         self,
-        mock_adb,
         _mock_run_probe,
         _mock_workload_post,
         _mock_workload_process,
@@ -83,8 +80,8 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_prompt_serial,
         mock_sleep,
     ):
-        mock_adb_instance = mock_adb.return_value
-        mock_adb_instance.adb_command.side_effect = [
+        mock_adb = MagicMock()
+        mock_adb.adb_command.side_effect = [
             MagicMock(stdout="16384\n"),
             MagicMock(stdout="test_fingerprint\n"),
             MagicMock(), # for reboot
@@ -96,6 +93,7 @@ class AndroidDeviceTest(unittest.TestCase):
             database_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
+            adb=mock_adb,
         )
         run_config = RunConfig(
             workloads=[],
@@ -111,17 +109,13 @@ class AndroidDeviceTest(unittest.TestCase):
 
         mock_prompt_serial.assert_called_once()
         mock_apply_configs.assert_called_once()
-        self.assertEqual(mock_adb_instance.root.call_count, 2)
+        self.assertEqual(mock_adb.root.call_count, 2)
     # pylint: enable=unused-argument
 
-    @patch("android_device.Adb")
-    def test_record_device_details_in_sqlite_db(
-        self,
-        mock_adb
-    ):
+    def test_record_device_details_in_sqlite_db(self):
         """Tests that device details are correctly written to the SQLite DB."""
-        mock_adb_instance = mock_adb.return_value
-        mock_adb_instance.adb_command.side_effect = [
+        mock_adb = MagicMock()
+        mock_adb.adb_command.side_effect = [
             MagicMock(stdout="4096\n"),
             MagicMock(stdout="test_fingerprint\n"),
         ]
@@ -134,6 +128,7 @@ class AndroidDeviceTest(unittest.TestCase):
             database_connection=mock_connection,
             serial="test_serial",
             device_name="test_device_name",
+            adb=mock_adb,
         )
 
         mock_connection.cursor.assert_called_once()

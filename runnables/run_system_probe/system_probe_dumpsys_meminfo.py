@@ -18,7 +18,7 @@
 from datetime import datetime
 import sqlite3
 from typing import Dict
-from adb import Adb, AdbError
+from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
@@ -53,7 +53,6 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
         probe_sample_count: int,
     ) -> None:
         """Fetches, parses, and stores dumpsys meminfo data."""
-        adb = Adb(android_device.serial)
         try:
             # Procrank is used to fetch PIDs which will feed into the dumpsys
             # meminfo command.
@@ -63,7 +62,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 "tail -n +2 | "
                 "awk '{print $5 \" \" $1}'"
             )
-            result = adb.adb_command(["shell", procrank_cmd])
+            result = android_device.adb_command(["shell", procrank_cmd])
             lines = [line for line in result.stdout.strip().split("\n") if line]
             if not lines:
                 print(
@@ -92,7 +91,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 continue
 
             parsed_data = self._execute_and_parse_dumpsys_meminfo_for_process(
-                adb, pid, process_name)
+                android_device, pid, process_name)
             if parsed_data:
                 all_processes_meminfo[process_name] = parsed_data
 
@@ -190,11 +189,11 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
         return entries
 
     def _execute_and_parse_dumpsys_meminfo_for_process(
-        self, adb: Adb, pid: int, process_name: str
+        self, device: AndroidDevice, pid: int, process_name: str
     ) -> Dict[str, Dict[str, int]] | None:
         """Executes 'adb shell dumpsys meminfo <pid>' and parses the output."""
         try:
-            result = adb.adb_command(["shell", "dumpsys", "meminfo", str(pid)])
+            result = device.adb_command(["shell", "dumpsys", "meminfo", str(pid)])
             return self._parse_dumpsys_meminfo(result.stdout)
         except AdbError as e:
             print(

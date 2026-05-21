@@ -65,22 +65,29 @@ class AdbTest(unittest.TestCase):
         path = Adb._find_executable('adb')
         self.assertEqual(path, '/custom/path/adb')
 
-    @patch(
-        'adb.Adb._find_executable',
-        side_effect=['/fake/adb', '/fake/fastboot'],
-    )
-    def test_adb_instantiation(self, _mock_find_executable):
-        adb = Adb('test_serial')
-        self.assertEqual(adb.serial, 'test_serial')
-        # pylint: disable=protected-access
-        self.assertEqual(Adb._adb_path, '/fake/adb')
-        self.assertEqual(Adb._fastboot_path, '/fake/fastboot')
+    @patch('adb.Adb._find_executable', side_effect=['/fake/adb', '/fake/fastboot'])
+    def test_adb_lazy_path_resolution(self, mock_find):
+        adb = Adb()
+        self.assertIsNone(Adb._adb_path)
+        self.assertIsNone(Adb._fastboot_path)
+
+        with patch('subprocess.run') as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            adb.adb_command(['shell', 'ls'], serial='test_serial')
+            self.assertEqual(Adb._adb_path, '/fake/adb')
+            mock_find.assert_any_call('adb')
+
+        with patch('subprocess.run') as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            adb.fastboot_command(['devices'])
+            self.assertEqual(Adb._fastboot_path, '/fake/fastboot')
+            mock_find.assert_any_call('fastboot')
 
     @patch('adb.Adb._find_executable', return_value='adb')
     @patch('subprocess.run')
     def test_adb_command(self, mock_run, _mock_find):
-        adb = Adb('test_serial')
-        adb.adb_command(['shell', 'ls'])
+        adb = Adb()
+        adb.adb_command(['shell', 'ls'], serial='test_serial')
         mock_run.assert_called_once_with(
             ['adb', '-s', 'test_serial', 'shell', 'ls'],
             capture_output=True, check=True, text=True
@@ -89,10 +96,10 @@ class AdbTest(unittest.TestCase):
     @patch('adb.Adb._find_executable', return_value='adb')
     @patch('subprocess.run')
     def test_root_already_root(self, mock_run, _mock_find):
-        adb = Adb('test_serial')
+        adb = Adb()
         mock_run.return_value = MagicMock(
             returncode=0, stdout='adbd is already running as root')
-        adb.root()
+        adb.root(serial='test_serial')
         self.assertEqual(mock_run.call_count, 1)
         mock_run.assert_called_once_with(
             ['adb', '-s', 'test_serial', 'root'],
@@ -102,10 +109,10 @@ class AdbTest(unittest.TestCase):
     @patch('adb.Adb._find_executable', return_value='adb')
     @patch('subprocess.run')
     def test_root_restarting(self, mock_run, _mock_find):
-        adb = Adb('test_serial')
+        adb = Adb()
         mock_run.return_value = MagicMock(
             returncode=0, stdout='restarting adbd as root')
-        adb.root()
+        adb.root(serial='test_serial')
         self.assertEqual(mock_run.call_count, 2)
         mock_run.assert_any_call(
             ['adb', '-s', 'test_serial', 'root'],

@@ -37,9 +37,11 @@ class AndroidDevice:
 
     def __init__(
         self,
+        *,
         database_connection: sqlite3.Connection,
-        device_name: str = "",
-        serial: str = "",
+        device_name: str,
+        serial: str,
+        adb: Adb,
     ) -> None:
         """Initializes the AndroidDevice object."""
         self.device_name = device_name
@@ -47,7 +49,7 @@ class AndroidDevice:
         self._environ_prepared = False
         self.page_size: int = 0
         self.build_fingerprint = ""
-        self._adb: Optional[Adb] = None
+        self._adb = adb
         self.serial = serial
         self.database_connection = database_connection
         self._record_device_details_in_sqlite_db()
@@ -62,24 +64,19 @@ class AndroidDevice:
     def serial(self, serial: str):
         self._serial = serial
         if self._serial:
-            self._adb = Adb(self._serial)
             self._set_page_size()
             self._set_build_fingerprint()
 
     def _set_page_size(self) -> None:
-        if not self._adb:
-            return
         try:
-            result = self._adb.adb_command(["shell", "getconf", "PAGESIZE"])
+            result = self.adb_command(["shell", "getconf", "PAGESIZE"])
             self.page_size = int(result.stdout)
         except (AdbError, ValueError):
             self.page_size = 0
 
     def _set_build_fingerprint(self) -> None:
-        if not self._adb:
-            return
         try:
-            result = self._adb.adb_command(
+            result = self.adb_command(
                 ["shell", "getprop", "ro.build.fingerprint"])
             self.build_fingerprint = result.stdout.strip()
         except AdbError:
@@ -124,18 +121,36 @@ class AndroidDevice:
             f")"
         )
 
+    def adb_command(self, command: List[str], **kwargs) -> subprocess.CompletedProcess:
+        """Runs an adb command for this device."""
+        return self._adb.adb_command(command, serial=self.serial, **kwargs)
+
+    def fastboot_command(self, command: List[str], **kwargs) -> subprocess.CompletedProcess:
+        """Runs a fastboot command."""
+        return self._adb.fastboot_command(command, **kwargs)
+
+    def root(self, *, quiet_terminal_output: bool = False) -> None:
+        """Restart adbd with root permissions for this device."""
+        self._adb.root(self.serial, quiet_terminal_output=quiet_terminal_output)
+
+    def get_state(self) -> str:
+        """Gets the device state."""
+        return self._adb.get_state(self.serial)
+
+    def wait_for_device(self, timeout: int = 300) -> None:
+        """Waits for the device to be available."""
+        self._adb.wait_for_device(self.serial, timeout=timeout)
+
     def reboot(self) -> None:
         """Reboots the device."""
-        if not self._adb:
-            raise AdbError("Cannot reboot device, ADB not initialized.")
         print("Rebooting device and waiting 5 minutes...")
-        self._adb.adb_command(["reboot"], check=False)
-        self._adb.adb_command(["wait-for-device"], check=False)
+        self.adb_command(["reboot"], check=False)
+        self.adb_command(["wait-for-device"], check=False)
 
     def record_logcat_logs(self) -> None:
         """Records logcat logs."""
-        self._adb.root()
-        self.post_boot_logcat_log = self._adb.adb_command(
+        self.root()
+        self.post_boot_logcat_log = self.adb_command(
             ["shell", "logcat", "-b", "kernel", "-d"], check=False,
         ).stdout
 
@@ -172,14 +187,10 @@ class AndroidDevice:
 
             runnable_data.reboot_count = reboot_count
 
-            # After reboot, adb needs to be set to root again.
-            if not self._adb:
-                self._adb = Adb(self.serial)
-
             while True:
                 try:
                     print("Running adb as root after reboot...")
-                    self._adb.root()
+                    self.root()
                     break
                 except AdbError as e:
                     print(f"Failed to set root after reboot: {e}")

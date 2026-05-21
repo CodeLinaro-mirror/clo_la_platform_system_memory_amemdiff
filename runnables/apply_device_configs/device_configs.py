@@ -26,7 +26,7 @@ import time
 
 from abc import ABC, abstractmethod
 
-from adb import Adb, AdbError
+from adb import AdbError
 from utils.utils_terminal import TerminalPrintColors
 # pylint: enable=wrong-import-position
 
@@ -70,8 +70,8 @@ class StayAwakeEnabled(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command(
+        device = runnable_data.android_device_not_null
+        device.adb_command(
             [
                 "shell",
                 "settings",
@@ -101,8 +101,8 @@ class BackgroundProcessLimit1(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command(
+        device = runnable_data.android_device_not_null
+        device.adb_command(
             [
                 "shell",
                 "settings",
@@ -132,12 +132,11 @@ class DisableUart(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        serial = runnable_data.android_device_not_null.serial
-        adb = Adb(serial)
+        device = runnable_data.android_device_not_null
 
         # Step 1: Reboot the device into bootloader mode.
         print("Attempting to reboot device into bootloader...")
-        adb.adb_command(["reboot", "bootloader"])
+        device.adb_command(["reboot", "bootloader"])
 
         # Step 2: Wait for the device to appear in fastboot mode.
         print("Waiting for device to enter fastboot mode...")
@@ -148,7 +147,7 @@ class DisableUart(DeviceConfig):
 
         while time.time() - start_time < timeout_seconds:
             try:
-                fastboot_devices_result = adb.fastboot_command(["devices"])
+                fastboot_devices_result = device.fastboot_command(["devices"])
                 if fastboot_devices_result.stdout:
                     print(
                         "Device found in fastboot mode:"
@@ -168,21 +167,21 @@ class DisableUart(DeviceConfig):
 
         # Step 3: Disable UART once the device is confirmed to be in fastboot.
         print("Attempting to disable UART...")
-        adb.fastboot_command(
+        device.fastboot_command(
             ["-s", fastboot_serial, "oem", "uart", "disable"]
         )
         time.sleep(3)
 
         # Optional: Reboot back to the system.
         print("Process complete. Rebooting device to system...")
-        adb.fastboot_command(["-s", fastboot_serial, "reboot"])
+        device.fastboot_command(["-s", fastboot_serial, "reboot"])
 
         # Step 4: Wait for the device to return.
-        adb.wait_for_device_with_serial()
+        device.wait_for_device()
 
         # Dismiss the lock screen.
         time.sleep(10)
-        adb.adb_command(["shell", "wm", "dismiss-keyguard"])
+        device.adb_command(["shell", "wm", "dismiss-keyguard"])
         print("Reboot complete.")
         time.sleep(2)
 
@@ -205,24 +204,23 @@ class DisableMendelExperiments(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        serial = runnable_data.android_device_not_null.serial
-        adb = Adb(serial)
+        device = runnable_data.android_device_not_null
 
         # Step 1: Disable Mendel experiments.
-        adb.adb_command(
+        device.adb_command(
             ["shell", "device_config", "set_sync_disabled_for_tests", "none"]
         )
 
         # Step 2: Reboot the device.
         print("Rebooting device to apply Mendel experiment settings...")
-        adb.adb_command(["reboot"])
+        device.adb_command(["reboot"])
 
         # Step 3: Wait for the device to return.
-        adb.wait_for_device_with_serial()
+        device.wait_for_device()
 
         # Dismiss the lock screen.
         time.sleep(10)
-        adb.adb_command(["shell", "wm", "dismiss-keyguard"])
+        device.adb_command(["shell", "wm", "dismiss-keyguard"])
         print("Reboot complete.")
         time.sleep(2)
 
@@ -245,8 +243,8 @@ class DisableGmsCore(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command(
+        device = runnable_data.android_device_not_null
+        device.adb_command(
             [
                 "shell",
                 "am",
@@ -278,19 +276,18 @@ class SkipSetupWizard(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        serial = runnable_data.android_device_not_null.serial
-        adb = Adb(serial)
+        device = runnable_data.android_device_not_null
 
         # Four corner exit requires ADB as root.
         while True:
             try:
-                adb.root()
+                device.root()
                 break
             except AdbError as e:
                 print(f"Error setting root: {e}")
                 input("Check device and press Enter to retry...")
 
-        adb.adb_command(
+        device.adb_command(
             [
                 "shell",
                 "am",
@@ -320,8 +317,8 @@ class DisablePersistentLogging(DeviceConfig):
             f"Applying device config: {self.name} - {self.description}"
             f"{TerminalPrintColors.RESET}"
         )
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command(["shell", "logpersist.stop"])
+        device = runnable_data.android_device_not_null
+        device.adb_command(["shell", "logpersist.stop"])
 
 
 #pylint: disable=too-few-public-methods
@@ -341,8 +338,8 @@ class SetBrightnessTo100(DeviceConfig):
 
     def apply(self, runnable_data: RunnableData) -> None:
         print("Setting screen brightness to 100%.")
-        adb = Adb(runnable_data.android_device_not_null.serial)
-        adb.adb_command(
+        device = runnable_data.android_device_not_null
+        device.adb_command(
             [
                 "shell",
                 "settings",
@@ -352,7 +349,7 @@ class SetBrightnessTo100(DeviceConfig):
                 "0",
             ]
         )
-        adb.adb_command(
+        device.adb_command(
             [
                 "shell",
                 "settings",

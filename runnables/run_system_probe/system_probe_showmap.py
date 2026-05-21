@@ -21,7 +21,7 @@ import sqlite3
 import sys
 from typing import Any, Dict
 
-from adb import Adb, AdbError
+from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
@@ -77,7 +77,7 @@ class SystemProbeShowmap(SystemProbe):
             "Showmap for pid(s).",
         )
 
-    def _get_process_name_for_showmap(self, adb: Adb) -> str:
+    def _get_process_name_for_showmap(self, device: AndroidDevice) -> str:
         if (
             self.custom_settings
             and "showmap_process_name" in self.custom_settings
@@ -86,7 +86,7 @@ class SystemProbeShowmap(SystemProbe):
                 "showmap_process_name"
             ]
             try:
-                pid = adb.adb_command(
+                pid = device.adb_command(
                     ["shell", "pidof", user_specified_process_name]
                 ).stdout
                 if pid.strip():
@@ -115,20 +115,18 @@ class SystemProbeShowmap(SystemProbe):
           probe_sample_count: number of system probe samples that have
             been taken thus far.
         """
-        adb = Adb(android_device.serial)
-
         # Showmap requires adb to be running as root.
         while True:
             try:
-                adb.root(quiet_terminal_output=True)
+                android_device.root(quiet_terminal_output=True)
                 break
             except AdbError as e:
                 print(f"Error setting root: {e}")
                 input("Check device and press Enter to retry...")
 
-        process_name = self._get_process_name_for_showmap(adb)
+        process_name = self._get_process_name_for_showmap(android_device)
         raw_showmap_output = self._execute_showmap(
-            adb, process_name)
+            android_device, process_name)
         if not raw_showmap_output:
             print(
                 f"\t{TerminalPrintColors.RED}",
@@ -146,12 +144,12 @@ class SystemProbeShowmap(SystemProbe):
                 android_device.database_connection,
             )
 
-    def _execute_showmap(self, adb: Adb, process_name: str) -> str | None:
+    def _execute_showmap(self, device: AndroidDevice, process_name: str) -> str | None:
         try:
-            user_specified_pid = adb.adb_command(
+            user_specified_pid = device.adb_command(
                 ["shell", "pidof", process_name]
             ).stdout
-            return adb.adb_command(
+            return device.adb_command(
                 ["shell", "showmap", user_specified_pid]
             ).stdout
         except AdbError:
