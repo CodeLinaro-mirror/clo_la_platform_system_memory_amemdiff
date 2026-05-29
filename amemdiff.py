@@ -17,6 +17,7 @@
 
 import argparse
 import datetime
+import logging
 import os
 import time
 import sys
@@ -191,9 +192,39 @@ def _print_execution_time(start_time: float) -> None:
         print(f"Done. Total execution time: {elapsed_time:.2f} seconds.")
 
 
+def _set_up_logger(output_directory: str) -> logging.Logger:
+    # Configure logging
+    log_file = os.path.join(output_directory, "amemdiff.log")
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=[
+            logging.FileHandler(log_file),
+        ]
+    )
+    return logging.getLogger("amemdiff")
+
+
 def main(args: argparse.Namespace):
     """Main entrypoint to amemdiff."""
     start_time = time.time()
+
+    # Init Android devices.
+    if len(args.devices) != 2:
+        sys.exit(
+            f"{len(args.devices)} device(s) found. Please specify "
+            "two devices. E.g., -d=firstDevice/0.0.0.0:1234,"
+            "secondDevice/0.0.0.0:1234."
+        )
+
+    output_directory = os.path.join(
+        args.output_directory,
+        datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    )
+    os.makedirs(output_directory, exist_ok=True)
+
+    logger = _set_up_logger(output_directory)
+    logger.info("Starting amemdiff analysis...")
 
     # Process device configs, allowing for configs to be disabled.
     if args.disable_device_configs:
@@ -208,13 +239,6 @@ def main(args: argparse.Namespace):
     # Fetch the run configuration.
     run_config = get_run_config(args)
 
-    # Init Android devices.
-    if len(args.devices) != 2:
-        sys.exit(
-            f"{len(args.devices)} device(s) found. Please specify "
-            "two devices. E.g., -d=firstDevice/0.0.0.0:1234,"
-            "secondDevice/0.0.0.0:1234."
-        )
     android_devices = []
     adb = Adb()
     for device_name, serial in args.devices.items():
@@ -235,11 +259,7 @@ def main(args: argparse.Namespace):
         device.fetch_and_store_memory_data(run_config)
 
     # Write results.
-    output_directory = os.path.join(
-        args.output_directory,
-        datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    )
-    print("Writing result files...")
+    logger.info("Writing result files...")
     make_and_write_file(
         output_directory,
         "run_config.txt",
@@ -251,6 +271,7 @@ def main(args: argparse.Namespace):
     _print_execution_time(start_time)
 
     run_config.database_connection.close()
+    logging.shutdown()
 
 
 if __name__ == "__main__":

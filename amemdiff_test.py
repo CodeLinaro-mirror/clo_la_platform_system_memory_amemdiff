@@ -15,6 +15,7 @@
 #
 import unittest
 import argparse
+import logging
 import os
 from unittest.mock import MagicMock, patch
 import amemdiff
@@ -42,8 +43,12 @@ class AmemdiffTest(unittest.TestCase):
     @patch('amemdiff.write_device_details_file')
     @patch('amemdiff.make_and_write_file')
     @patch('amemdiff.datetime')
+    @patch('amemdiff.os.makedirs')
+    @patch('amemdiff._set_up_logger')
     def test_main_writes_run_config_file(
         self,
+        mock_set_up_logger,
+        mock_makedirs,
         mock_datetime,
         mock_make_and_write_file,
         mock_write_device_details_file,
@@ -78,6 +83,8 @@ class AmemdiffTest(unittest.TestCase):
 
         # Assert
         expected_dir = os.path.join('test_out', '20251016_100000')
+        mock_makedirs.assert_called_with(expected_dir, exist_ok=True)
+        mock_set_up_logger.assert_called_with(expected_dir)
         mock_make_and_write_file.assert_called_with(
             expected_dir, 'run_config.txt', run_config_str
         )
@@ -87,6 +94,28 @@ class AmemdiffTest(unittest.TestCase):
         mock_write_device_details_file.assert_called_with(
             expected_dir, mock_run_config.database_connection
         )
+
+    @patch('amemdiff.logging.basicConfig')
+    @patch('amemdiff.logging.FileHandler')
+    @patch('amemdiff.os.path.join')
+    def test_set_up_logger(self, mock_join, mock_file_handler, mock_basic_config):
+        # Arrange
+        mock_join.return_value = "mock_log_file"
+        mock_handler_instance = MagicMock()
+        mock_file_handler.return_value = mock_handler_instance
+
+        # Act
+        logger = amemdiff._set_up_logger("mock_dir")
+
+        # Assert
+        mock_join.assert_called_with("mock_dir", "amemdiff.log")
+        mock_file_handler.assert_called_with("mock_log_file")
+        mock_basic_config.assert_called_with(
+            level=amemdiff.logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(message)s",
+            handlers=[mock_handler_instance]
+        )
+        self.assertEqual(logger, amemdiff.logging.getLogger("amemdiff"))
 
     @patch('amemdiff.get_run_config')
     def test_main_exits_not_enough_devices(self, _mock_get_run_config):
