@@ -26,6 +26,7 @@ from typing import Dict
 from android_device import AndroidDevice
 from adb import Adb
 from run_config import get_run_config
+from utils.inplace_updater import MultithreadedInPlaceUpdater
 from runnables.apply_device_configs.device_configs import (
     AVAILABLE_DEVICE_CONFIGS)
 from runnables.run_system_probe.available_system_probes import (
@@ -182,14 +183,21 @@ def _get_parsed_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _print_execution_time(start_time: float) -> None:
+def _print_execution_time(
+    start_time: float,
+    progress_updater: MultithreadedInPlaceUpdater,
+) -> None:
     end_time = time.time()
     elapsed_time = end_time - start_time
     if elapsed_time >= 60:
         minutes = elapsed_time / 60
-        print(f"Done. Total execution time: {minutes:.2f} minutes.")
+        progress_updater.update(
+            0, f"Done. Total execution time: {minutes:.2f} minutes."
+        )
     else:
-        print(f"Done. Total execution time: {elapsed_time:.2f} seconds.")
+        progress_updater.update(
+            0, f"Done. Total execution time: {elapsed_time:.2f} seconds."
+        )
 
 
 def _set_up_logger(output_directory: str) -> logging.Logger:
@@ -239,15 +247,22 @@ def main(args: argparse.Namespace):
     # Fetch the run configuration.
     run_config = get_run_config(args)
 
+    # Initialize progress updater
+    progress_updater = MultithreadedInPlaceUpdater(total_threads=len(args.devices) + 1)
+    progress_updater.update(0, f"Starting analysis for {len(args.devices)} devices...")
+
     android_devices = []
     adb = Adb()
-    for device_name, serial in args.devices.items():
+    for i, (device_name, serial) in enumerate(args.devices.items()):
         android_devices.append(
             AndroidDevice(
                 database_connection=run_config.database_connection,
                 device_name=device_name,
                 serial=serial,
                 adb=adb,
+                progress_updater=progress_updater,
+                device_index=i + 1,
+                logger=logger,
             )
         )
 
@@ -268,7 +283,7 @@ def main(args: argparse.Namespace):
     write_all_results(output_directory, run_config.database_connection)
     write_device_details_file(output_directory, run_config.database_connection)
 
-    _print_execution_time(start_time)
+    _print_execution_time(start_time, progress_updater)
 
     run_config.database_connection.close()
     logging.shutdown()

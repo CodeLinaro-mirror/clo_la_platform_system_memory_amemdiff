@@ -9,6 +9,8 @@ from run_config import RunConfig
 class AndroidDeviceTest(unittest.TestCase):
     def setUp(self):
         self.db_connection = sqlite3.connect(":memory:")
+        self.progress_updater = MagicMock()
+        self.logger = MagicMock()
 
     def tearDown(self):
         self.db_connection.close()
@@ -25,6 +27,9 @@ class AndroidDeviceTest(unittest.TestCase):
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         self.assertEqual(device.serial, "test_serial")
@@ -57,6 +62,9 @@ class AndroidDeviceTest(unittest.TestCase):
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         device.record_logcat_logs()
@@ -94,6 +102,9 @@ class AndroidDeviceTest(unittest.TestCase):
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
         run_config = RunConfig(
             workloads=[],
@@ -129,6 +140,9 @@ class AndroidDeviceTest(unittest.TestCase):
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         mock_connection.cursor.assert_called_once()

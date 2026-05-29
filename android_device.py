@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import time
+import logging
 import sqlite3
 from typing import Optional, TYPE_CHECKING
 
@@ -27,6 +28,7 @@ from runnables.prompt_device_serial import runnable_prompt_device_serial
 from runnables.run_system_probe import runnable_run_system_probe
 from runnables.run_workload import runnable_run_workload
 from utils.utils_terminal import TerminalPrintColors
+from utils.inplace_updater import MultithreadedInPlaceUpdater
 
 if TYPE_CHECKING:
     from run_config import RunConfig
@@ -42,6 +44,9 @@ class AndroidDevice:
         device_name: str,
         serial: str,
         adb: Adb,
+        progress_updater: MultithreadedInPlaceUpdater,
+        device_index: int,
+        logger: logging.Logger,
     ) -> None:
         """Initializes the AndroidDevice object."""
         self.device_name = device_name
@@ -50,6 +55,10 @@ class AndroidDevice:
         self.page_size: int = 0
         self.build_fingerprint = ""
         self._adb = adb
+        self.progress_updater = progress_updater
+        self.device_index = device_index
+        self.logger = logger
+        # Serial setter triggers ADBs command to fetch device details.
         self.serial = serial
         self.database_connection = database_connection
         self._record_device_details_in_sqlite_db()
@@ -66,6 +75,17 @@ class AndroidDevice:
         if self._serial:
             self._set_page_size()
             self._set_build_fingerprint()
+
+    def update_progress(
+        self,
+        message: str,
+        progress: Optional[float] = None,
+        total: Optional[float] = None,
+    ):
+        self.progress_updater.update(
+            self.device_index, f"[{self.device_name}] {message}", progress, total,
+        )
+        self.logger.info("[%s] %s", self.device_name, message)
 
     def _set_page_size(self) -> None:
         try:

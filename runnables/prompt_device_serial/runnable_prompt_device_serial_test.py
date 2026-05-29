@@ -26,6 +26,8 @@ from adb import AdbError
 class RunnablePromptDeviceSerialTest(unittest.TestCase):
     def setUp(self):
         self.db_connection = sqlite3.connect(":memory:")
+        self.progress_updater = MagicMock()
+        self.logger = MagicMock()
 
     def tearDown(self):
         self.db_connection.close()
@@ -49,6 +51,9 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
             serial="12345",
             device_name="test_device",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         process(runnable_data)
@@ -81,6 +86,9 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
             serial=None,
             device_name="test_device",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         process(runnable_data)
@@ -112,6 +120,9 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
             serial="12345",
             device_name="test_device",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         process(runnable_data)

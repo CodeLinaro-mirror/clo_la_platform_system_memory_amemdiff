@@ -26,6 +26,8 @@ class SteadyStateWorkloadTest(unittest.TestCase):
     def setUp(self):
         self.workload = SteadyStateWorkload()
         self.mock_db_connection = unittest.mock.MagicMock()
+        self.progress_updater = MagicMock()
+        self.logger = MagicMock()
 
     def test_creates_new_process(self):
         self.assertFalse(self.workload.creates_new_process())
@@ -46,6 +48,9 @@ class SteadyStateWorkloadTest(unittest.TestCase):
             serial="test_serial",
             device_name="test_device",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         # pylint: disable=protected-access
@@ -78,6 +83,9 @@ class SteadyStateWorkloadTest(unittest.TestCase):
             serial="test_serial",
             device_name="test_device",
             adb=mock_adb,
+            progress_updater=self.progress_updater,
+            device_index=1,
+            logger=self.logger,
         )
 
         self.workload.stop_and_close_workload(runnable_data)
