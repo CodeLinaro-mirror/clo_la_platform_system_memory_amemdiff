@@ -16,13 +16,17 @@
 
 """A simplified and cleaner wrapper for ADB commands."""
 from __future__ import annotations
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, TYPE_CHECKING
 
 import os
 import subprocess
 import time
+import logging
 
-from utils.utils_terminal import TerminalPrintColors
+
+
+if TYPE_CHECKING:
+    from android_device import AndroidDevice
 
 
 class AdbError(Exception):
@@ -59,7 +63,7 @@ class Adb:
             ) from e
 
     @staticmethod
-    def _find_executable(name: str) -> str:
+    def _find_executable(name: str, logger: logging.Logger) -> str:
         """Checks if an executable is available, prompts for a path if not."""
         try:
             Adb._run_command(["which", name])
@@ -93,80 +97,84 @@ class Adb:
                 if os.path.isfile(path) and os.access(path, os.X_OK):
                     return path
 
-                print(
-                    f"\nERROR: The path '{path}' is not a valid executable "
-                    "file. Please try again.\n"
+                logger.error(
+                    "\nERROR: The path '%s' is not a valid executable "
+                    "file. Please try again.\n",
+                    path
                 )
 
     def adb_command(
-        self, command: List[str], *, serial: str, **kwargs,
+        self, command: List[str], *, device: AndroidDevice, **kwargs,
     ) -> subprocess.CompletedProcess:
         """Runs an adb command for the specified device."""
+        if not device.serial:
+            raise AdbError(
+                "Serial/port address not available for device "
+                f"{device.device_name}.")
+
         if Adb._adb_path is None:
-            Adb._adb_path = Adb._find_executable("adb")
-        cmd = [Adb._adb_path, "-s", serial, *command]
+            Adb._adb_path = Adb._find_executable("adb", device.logger)
+        cmd = [Adb._adb_path, "-s", device.serial, *command]
         return Adb._run_command(cmd, **kwargs)
 
     def fastboot_command(
         self,
-        command: List[str], **kwargs,
+        command: List[str],
+        device: AndroidDevice,
+        **kwargs,
     ) -> subprocess.CompletedProcess:
         """Runs a fastboot command."""
         if Adb._fastboot_path is None:
-            Adb._fastboot_path = Adb._find_executable("fastboot")
+            Adb._fastboot_path = Adb._find_executable("fastboot", device.logger)
         cmd = [Adb._fastboot_path]
         cmd.extend(command)
         return Adb._run_command(cmd, **kwargs)
 
-    def root(self, serial: str, *, quiet_terminal_output = False) -> None:
+    def root(self, device: AndroidDevice) -> None:
         """Restart adbd with root permissions."""
-        if not serial:
-            raise AdbError("Device serial not set to run root command.")
-        if not quiet_terminal_output:
-            print("Attempting to run ADB as root...")
-        result = self.adb_command(["root"], serial=serial, check=False)
+        device.update_progress("Attempting to run ADB as root...")
+        result = self.adb_command(["root"], device=device, check=False)
+
         if result.returncode != 0:
             raise AdbError(
                 f"Failed to restart in root mode: {result.stderr.strip()}")
+
         if "restarting" in result.stdout:
-            print("ADB is running as root.")
-            print("Waiting for device to reconnect...")
-            self.adb_command(["wait-for-device"], serial=serial)
-            print("Device reconnected.")
+            device.update_progress("ADB is running as root.")
+            device.update_progress("Waiting for device to reconnect...")
+            self.adb_command(["wait-for-device"], device=device)
+            device.update_progress("Device reconnected.")
         elif "timeout expired" in result.stdout:
             raise AdbError("`adb root` timed out.")
 
-    def get_state(self, serial: str) -> str:
+    def get_state(self, device: AndroidDevice) -> str:
         """Gets the device state."""
-        if not serial:
-            raise AdbError("Device serial not set to get device state.")
-        return self.adb_command(["get-state"], serial=serial).stdout.strip()
+        return self.adb_command(["get-state"], device=device).stdout.strip()
 
-    def wait_for_device(self, serial: str, timeout: int = 300):
+    def wait_for_device(self, device: AndroidDevice, timeout: int = 300):
         """Waits for the device with the given serial to be available."""
-        if not serial:
-            raise AdbError("Device serial not set.")
-
-        print(f"Waiting for device {serial} to be online...")
+        device.update_progress("Waiting for device to be online...")
         start_time = time.time()
         while time.time() - start_time < timeout:
             try:
-                state = self.get_state(serial)
+                state = self.get_state(device)
                 if state == 'device':
-                    print(f"Device {serial} is online.")
+                    device.update_progress("Device is online.")
                     return
             except AdbError:
                 # Ignore errors while polling
                 pass
             time.sleep(5)
+
         raise AdbError(
-            f"Timeout waiting for device {serial} to be online.")
+            f"Timeout waiting for device {device.serial} to be online."
+        )
 
     @staticmethod
-    def list_devices() -> Dict[str, Any]:
+    def list_devices(device: AndroidDevice) -> Dict[str, Any]:
         """Fetches available android devices and their page sizes."""
         if Adb._adb_path is None:
-            Adb._adb_path = Adb._find_executable("adb")
+            Adb._adb_path = Adb._find_executable("adb", device.logger)
         try:
             result = Adb._run_command([Adb._adb_path, "devices"])
         except AdbError:
@@ -195,28 +203,26 @@ class Adb:
         return devices
 
 
-def prompt_for_device_serial() -> str:
+def prompt_for_device_serial(device: AndroidDevice) -> str:
     """Prompts the user to select a device and returns the serial."""
     while True:
-        serials = Adb.list_devices()
+        serials = Adb.list_devices(device)
         devices = list(serials.keys())
 
         title = "Select the serial"
         if not devices:
             title = "No devices found. Please connect a device and refresh."
 
-        print(
-            f"{TerminalPrintColors.BOLD}{TerminalPrintColors.GREEN}{title}"
-            f"{TerminalPrintColors.RESET}"
-        )
+        device.logger.info(title)
 
         for i, device_id in enumerate(devices):
             pagesize = serials.get(
                 device_id, {}).get("page_size", "N/A")
-            print(f"    {i + 1}: {device_id} (page size: {pagesize})")
+            device.logger.info(
+                "    %d: %s (page size: %s)", i + 1, device_id, pagesize)
 
-        print("\n    r: Refresh device list")
-        print("    q: Quit")
+        device.logger.info("    r: Refresh device list")
+        device.logger.info("    q: Quit")
 
         choice = input("Enter your choice: ").strip().lower()
 
@@ -224,7 +230,7 @@ def prompt_for_device_serial() -> str:
             raise SystemExit("User cancelled device selection.")
 
         if choice == "r":
-            print("Refreshing device list...")
+            device.logger.info("Refreshing device list...")
             continue
 
         try:
@@ -232,6 +238,7 @@ def prompt_for_device_serial() -> str:
             if 0 <= choice_index < len(devices):
                 return devices[choice_index]
 
-            print("Invalid choice. Please try again.\n")
+            device.logger.error("Invalid choice. Please try again.")
         except ValueError:
-            print("Invalid input. Please enter a number, 'r', or 'q'.\n")
+            device.logger.error(
+                "Invalid input. Please enter a number, 'r', or 'q'.")

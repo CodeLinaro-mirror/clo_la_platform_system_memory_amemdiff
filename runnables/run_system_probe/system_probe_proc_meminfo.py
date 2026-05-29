@@ -16,14 +16,12 @@
 #
 
 from datetime import datetime
-import sqlite3
 from typing import Dict
 
 from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils.utils_terminal import TerminalPrintColors
 
 
 # pylint: disable=too-few-public-methods
@@ -113,6 +111,7 @@ class SystemProbeProcMeminfo(SystemProbe):
             device.logger.error("Issue calling cat /proc/meminfo: %s", e)
             return None
 
+    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
         device: AndroidDevice,
@@ -150,7 +149,9 @@ class SystemProbeProcMeminfo(SystemProbe):
                     key,
                     value,
                 )
-                insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
+                insert_into_column_placeholders = (
+                    ", ".join(["?"] * len(row_data))
+                )
                 sql = f"""\
                 INSERT INTO proc_meminfo (
                   timestamp,

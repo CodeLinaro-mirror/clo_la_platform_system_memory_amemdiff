@@ -16,14 +16,12 @@
 #
 
 from datetime import datetime
-import sqlite3
 from typing import Dict
 
 from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils.utils_terminal import TerminalPrintColors
 
 
 # pylint: disable=too-few-public-methods
@@ -54,7 +52,8 @@ class SystemProbeProcrank(SystemProbe):
         """Fetches, parses, and stores procrank data."""
         parsed_data = self._execute_and_parse_procrank(device)
         if not parsed_data:
-            device.logger.error("Problem with running %s. No output.", self.name)
+            device.logger.error(
+                "Problem with running %s. No output.", self.name)
             return
 
         self._insert_data_into_db(
@@ -132,6 +131,7 @@ class SystemProbeProcrank(SystemProbe):
             )
             return None
 
+    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
         parsed_data: Dict[str, Dict[str, str | int | float]],

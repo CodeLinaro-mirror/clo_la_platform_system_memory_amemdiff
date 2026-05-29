@@ -17,15 +17,12 @@
 
 from datetime import datetime
 import re
-import sqlite3
-import sys
 from typing import Any, Dict
 
 from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils.utils_terminal import TerminalPrintColors
 
 
 # Define headers based on the showmap output format.
@@ -118,10 +115,11 @@ class SystemProbeShowmap(SystemProbe):
         # Showmap requires adb to be running as root.
         while True:
             try:
-                device.root(quiet_terminal_output=True)
+                device.root()
                 break
             except AdbError as e:
-                device.update_progress("Waiting for user intervention (root failed)...")
+                device.update_progress(
+                    "Waiting for user intervention (root failed)...")
                 device.logger.error("Error setting root: %s", e)
                 # TODO(b/512927194): This is a problem now that amemdiff
                 # is multithreaded. Specifically, the user may be prompted
@@ -149,7 +147,11 @@ class SystemProbeShowmap(SystemProbe):
                 probe_sample_count,
             )
 
-    def _execute_showmap(self, device: AndroidDevice, process_name: str) -> str | None:
+    def _execute_showmap(
+        self,
+        device: AndroidDevice,
+        process_name: str,
+    ) -> str | None:
         try:
             user_specified_pid = device.adb_command(
                 ["shell", "pidof", process_name]
@@ -245,6 +247,7 @@ class SystemProbeShowmap(SystemProbe):
 
         return parsed_data
 
+    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
         device: AndroidDevice,
@@ -292,13 +295,15 @@ class SystemProbeShowmap(SystemProbe):
                 process_name = object_name
                 library_name = object_name
                 if "==" in object_name:
-                    process_name_matches = re.findall(r"==(.*)-.*==", object_name)
+                    process_name_matches = re.findall(
+                        r"==(.*)-.*==", object_name)
                     process_name = (
                         process_name_matches[0]
                         if process_name_matches
                         else object_name
                     )
-                    library_name_matches = re.findall(r".*==(.*)", object_name)
+                    library_name_matches = re.findall(
+                        r".*==(.*)", object_name)
                     library_name = (
                         library_name_matches[0] if
                         library_name_matches else
@@ -330,7 +335,8 @@ class SystemProbeShowmap(SystemProbe):
                     value["Locked"],
                     value["object_count"],
                 )
-                insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
+                insert_into_column_placeholders = ", ".join(
+                    ["?"] * len(row_data))
                 sql = f"""\
                 INSERT INTO showmap (
                     timestamp,

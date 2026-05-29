@@ -18,7 +18,6 @@
 from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Dict
-from utils.utils_terminal import TerminalPrintColors
 
 # Type hints are good but cause circular reference errors.
 if TYPE_CHECKING:
@@ -56,7 +55,7 @@ class SystemProbe(ABC):
     @abstractmethod
     def _record_probe_data(
         self,
-        android_device: AndroidDevice,
+        device: AndroidDevice,
         workload: Workload,
         reboot_count: int,
         probe_sample_count: int,

@@ -21,14 +21,14 @@ import time
 import logging
 import sqlite3
 import threading
-from typing import Optional, Final, TYPE_CHECKING
+import subprocess
+from typing import Optional, Final, List, TYPE_CHECKING
 
 from adb import Adb, AdbError
 from runnables.apply_device_configs import runnable_apply_device_configs
 from runnables.prompt_device_serial import runnable_prompt_device_serial
 from runnables.run_system_probe import runnable_run_system_probe
 from runnables.run_workload import runnable_run_workload
-from utils.utils_terminal import TerminalPrintColors
 from utils.inplace_updater import MultithreadedInPlaceUpdater
 
 if TYPE_CHECKING:
@@ -150,25 +150,33 @@ class AndroidDevice:
             f")"
         )
 
-    def adb_command(self, command: List[str], **kwargs) -> subprocess.CompletedProcess:
+    def adb_command(
+        self,
+        command: List[str],
+        **kwargs,
+    ) -> subprocess.CompletedProcess:
         """Runs an adb command for this device."""
-        return self._adb.adb_command(command, serial=self.serial, **kwargs)
+        return self._adb.adb_command(command, device=self, **kwargs)
 
-    def fastboot_command(self, command: List[str], **kwargs) -> subprocess.CompletedProcess:
+    def fastboot_command(
+        self,
+        command: List[str],
+        **kwargs,
+    ) -> subprocess.CompletedProcess:
         """Runs a fastboot command."""
-        return self._adb.fastboot_command(command, **kwargs)
+        return self._adb.fastboot_command(command, self, **kwargs)
 
-    def root(self, *, quiet_terminal_output: bool = False) -> None:
+    def root(self) -> None:
         """Restart adbd with root permissions for this device."""
-        self._adb.root(self.serial, quiet_terminal_output=quiet_terminal_output)
+        self._adb.root(self)
 
     def get_state(self) -> str:
         """Gets the device state."""
-        return self._adb.get_state(self.serial)
+        return self._adb.get_state(self)
 
     def wait_for_device(self, timeout: int = 300) -> None:
         """Waits for the device to be available."""
-        self._adb.wait_for_device(self.serial, timeout=timeout)
+        self._adb.wait_for_device(self, timeout=timeout)
 
     def reboot(self) -> None:
         """Reboots the device."""
@@ -201,17 +209,20 @@ class AndroidDevice:
 
         # For R reboots, take S samples, across W workloads, across SP
         # system probes. We want each reboot, sample, and workload to count
-        # toward progress and thus we need to calculate the number of those as well.
+        # toward progress and thus we need to calculate the number of those
+        # as well.
         #   Total Progress = R + S + W + SP
         # reboot
         #   └─ sample
         #        └─ workload
         #            └─ system probe
-        sp_progress = num_reboots * num_samples * num_workloads * num_system_probes
+        sp_progress = (
+            num_reboots * num_samples * num_workloads * num_system_probes)
         w_progress = num_reboots * num_samples * num_workloads
         s_progress = num_reboots * num_samples
         r_progress = num_reboots
-        self.device_progress_total = sp_progress + w_progress + s_progress + r_progress
+        self.device_progress_total = (
+            sp_progress + w_progress + s_progress + r_progress)
         self.update_progress(
             "Starting analysis",
         )

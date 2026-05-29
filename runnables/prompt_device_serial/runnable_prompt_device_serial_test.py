@@ -18,7 +18,7 @@ import unittest
 import sqlite3
 import logging
 import threading
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, call
 from runnables.prompt_device_serial.runnable_prompt_device_serial import process
 from runnables.runnable_data import RunnableData
 from android_device import AndroidDevice
@@ -64,8 +64,8 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
 
         process(runnable_data)
 
-        mock_adb.get_state.assert_called_once_with("12345")
-        mock_adb.root.assert_called_once_with("12345", quiet_terminal_output=False)
+        mock_adb.get_state.assert_called_once_with(runnable_data.android_device)
+        mock_adb.root.assert_called_once_with(runnable_data.android_device)
         mock_prompt.assert_not_called()
 
     @patch(
@@ -101,8 +101,12 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
         process(runnable_data)
 
         self.assertEqual(mock_prompt.call_count, 2)
+        mock_prompt.assert_has_calls([
+            call(runnable_data.android_device),
+            call(runnable_data.android_device),
+        ])
         self.assertEqual(mock_adb.get_state.call_count, 2)
-        mock_adb.root.assert_called_once_with("54321", quiet_terminal_output=False)
+        mock_adb.root.assert_called_once_with(runnable_data.android_device)
 
     @patch(
         "runnables.prompt_device_serial.runnable_prompt_device_serial"
@@ -136,8 +140,8 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
         process(runnable_data)
 
         self.assertEqual(mock_adb.get_state.call_count, 2)
-        mock_adb.root.assert_called_once_with("54321", quiet_terminal_output=False)
-        mock_prompt.assert_called_once()
+        mock_adb.root.assert_called_once_with(runnable_data.android_device)
+        mock_prompt.assert_called_once_with(runnable_data.android_device)
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@
 #
 import unittest
 import threading
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock
 
 from runnables.run_workload.workloads.steady_state_workload import (
     SteadyStateWorkload)
@@ -39,9 +39,12 @@ class SteadyStateWorkloadTest(unittest.TestCase):
         mock_adb = MagicMock()
         # Mock responses for AndroidDevice init
         mock_adb.adb_command.side_effect = [
-            MagicMock(stdout="16384\n"), # PAGESIZE
-            MagicMock(stdout="test_fingerprint\n"), # fingerprint
-            MagicMock(), MagicMock(), MagicMock(), MagicMock() # workload commands
+            # PAGESIZE
+            MagicMock(stdout="16384\n"),
+            # fingerprint
+            MagicMock(stdout="test_fingerprint\n"),
+            # workload commands
+            MagicMock(), MagicMock(), MagicMock(), MagicMock()
         ]
 
         runnable_data = RunnableData()
@@ -62,22 +65,33 @@ class SteadyStateWorkloadTest(unittest.TestCase):
         # 2 for init + 4 for workload = 6
         self.assertEqual(mock_adb.adb_command.call_count, 6)
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "force-stop", "all"], serial="test_serial")
+            ["shell", "am", "force-stop", "all"],
+            device=runnable_data.android_device,
+        )
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "force-stop", "current"], serial="test_serial")
+            ["shell", "am", "force-stop", "current"],
+            device=runnable_data.android_device,
+        )
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "kill", "all"], serial="test_serial")
+            ["shell", "am", "kill", "all"],
+            device=runnable_data.android_device,
+        )
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "clear-recent-apps"], serial="test_serial")
+            ["shell", "am", "clear-recent-apps"],
+            device=runnable_data.android_device,
+        )
 
     def test_stop_and_close_workload(self):
         """Tests that stopping the workload runs the correct adb commands."""
         mock_adb = MagicMock()
         # Mock responses for AndroidDevice init
         mock_adb.adb_command.side_effect = [
-            MagicMock(stdout="16384\n"), # PAGESIZE
-            MagicMock(stdout="test_fingerprint\n"), # fingerprint
-            MagicMock(), MagicMock(), MagicMock(), MagicMock() # workload commands
+            # PAGESIZE
+            MagicMock(stdout="16384\n"),
+            # fingerprint
+            MagicMock(stdout="test_fingerprint\n"),
+            # workload commands
+            MagicMock(), MagicMock(), MagicMock(), MagicMock()
         ]
 
         runnable_data = RunnableData()
@@ -97,13 +111,21 @@ class SteadyStateWorkloadTest(unittest.TestCase):
         # 2 for init + 4 for workload = 6
         self.assertEqual(mock_adb.adb_command.call_count, 6)
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "force-stop", "all"], serial="test_serial")
+            ["shell", "am", "force-stop", "all"],
+            device=runnable_data.android_device,
+        )
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "force-stop", "current"], serial="test_serial")
+            ["shell", "am", "force-stop", "current"],
+            device=runnable_data.android_device,
+        )
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "kill", "all"], serial="test_serial")
+            ["shell", "am", "kill", "all"],
+            device=runnable_data.android_device,
+        )
         mock_adb.adb_command.assert_any_call(
-            ["shell", "am", "clear-recent-apps"], serial="test_serial")
+            ["shell", "am", "clear-recent-apps"],
+            device=runnable_data.android_device,
+        )
 
 if __name__ == '__main__':
     unittest.main()

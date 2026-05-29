@@ -41,8 +41,8 @@ class AndroidDeviceTest(unittest.TestCase):
         self.assertEqual(device.build_fingerprint, "test_fingerprint")
 
         expected_calls = [
-            call(["shell", "getconf", "PAGESIZE"], serial="test_serial"),
-            call(["shell", "getprop", "ro.build.fingerprint"], serial="test_serial"),
+            call(["shell", "getconf", "PAGESIZE"], device=device),
+            call(["shell", "getprop", "ro.build.fingerprint"], device=device),
         ]
         mock_adb.adb_command.assert_has_calls(expected_calls)
 
