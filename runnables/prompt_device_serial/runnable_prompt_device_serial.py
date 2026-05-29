@@ -21,27 +21,26 @@ from adb import prompt_for_device_serial, AdbError
 def process(runnable_data: RunnableData):
     """Runnable to ensure a stable connection with the device."""
     device = runnable_data.android_device_not_null
-    serial = device.serial
-    if not serial:
-        serial = prompt_for_device_serial()
-        device.serial = serial
+    if not device.serial:
+        device.serial = prompt_for_device_serial()
 
     while True:
         try:
-            print(f"Checking status of device {serial}...")
+            device.update_progress("Checking status of device...")
             state = device.get_state()
             if state == "device":
-                print("Device is connected. Attempting to run as root.")
+                device.update_progress("Device connected. Attempting root...")
                 device.root()
-                print("Successfully running as root.")
+                device.update_progress("Running as root.")
                 break
             raise AdbError(
                 f"Device status is '{state}'."
             )
         except AdbError as e:
-            print(
+            device.update_progress("Connection failed. Retrying...")
+            device.logger.error(
                 "Could not connect to device. Please check the "
-                f"device connection.\nError: {e}"
+                "device connection. Error: %s", e,
             )
 
         serial = prompt_for_device_serial()

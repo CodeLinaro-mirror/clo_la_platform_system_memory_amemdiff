@@ -47,7 +47,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
     # pylint: disable=too-many-locals
     def _record_probe_data(
         self,
-        android_device: AndroidDevice,
+        device: AndroidDevice,
         workload: Workload,
         reboot_count: int,
         probe_sample_count: int,
@@ -62,21 +62,13 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 "tail -n +2 | "
                 "awk '{print $5 \" \" $1}'"
             )
-            result = android_device.adb_command(["shell", procrank_cmd])
+            result = device.adb_command(["shell", procrank_cmd])
             lines = [line for line in result.stdout.strip().split("\n") if line]
             if not lines:
-                print(
-                    TerminalPrintColors.RED,
-                    "Problem with running procrank to get PIDs. No output.",
-                    TerminalPrintColors.RESET,
-                )
+                device.logger.error("Problem with running procrank to get PIDs. No output.")
                 return None
         except AdbError as e:
-            print(
-                TerminalPrintColors.RED,
-                f"Problem with running procrank to get PIDs. error: {e}",
-                TerminalPrintColors.RESET,
-            )
+            device.logger.error("Problem with running procrank to get PIDs. error: %s", e)
             return None
 
         all_processes_meminfo: Dict[str, Dict[str, int]] = {}
@@ -91,21 +83,22 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 continue
 
             parsed_data = self._execute_and_parse_dumpsys_meminfo_for_process(
-                android_device, pid, process_name)
+                device, pid, process_name)
             if parsed_data:
                 all_processes_meminfo[process_name] = parsed_data
 
         if not all_processes_meminfo:
-            print(
-                TerminalPrintColors.RED,
-                f"Problem with running {self.name}. No output.",
-                TerminalPrintColors.RESET,
+            device.update_progress(
+                f"Problem with running {self.name}. No output."
+            )
+            device.logger.warning(
+                "Problem with running %s. No output.", self.name,
             )
             return None
 
         self._insert_data_into_db(
             all_processes_meminfo,
-            android_device,
+            device,
             workload.name,
             reboot_count,
             probe_sample_count,
@@ -195,10 +188,9 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             result = device.adb_command(["shell", "dumpsys", "meminfo", str(pid)])
             return self._parse_dumpsys_meminfo(result.stdout)
         except AdbError as e:
-            print(
-                "\n\n========= Issue calling dumpsys meminfo for "
-                f"{pid} ({process_name}) =========\n\n"
-                f"error: {e}\n\n"
+            device.logger.error(
+                "Issue calling dumpsys meminfo for %d (%s): %s",
+                pid, process_name, e
             )
             return None
 

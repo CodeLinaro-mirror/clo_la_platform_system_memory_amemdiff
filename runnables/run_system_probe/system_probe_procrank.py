@@ -46,24 +46,20 @@ class SystemProbeProcrank(SystemProbe):
 
     def _record_probe_data(
         self,
-        android_device: AndroidDevice,
+        device: AndroidDevice,
         workload: Workload,
         reboot_count: int,
         probe_sample_count: int,
     ) -> None:
         """Fetches, parses, and stores procrank data."""
-        parsed_data = self._execute_and_parse_procrank(android_device)
+        parsed_data = self._execute_and_parse_procrank(device)
         if not parsed_data:
-            print(
-                TerminalPrintColors.RED,
-                f"Problem with running {self.name}. No output.",
-                TerminalPrintColors.RESET,
-            )
+            device.logger.error("Problem with running %s. No output.", self.name)
             return
 
         self._insert_data_into_db(
             parsed_data,
-            android_device,
+            device,
             workload.name,
             reboot_count,
             probe_sample_count,
@@ -122,16 +118,18 @@ class SystemProbeProcrank(SystemProbe):
         return entries
 
     def _execute_and_parse_procrank(
-        self, device: AndroidDevice) -> Dict[str, Dict[str, str | int | float]] | None:
+        self, device: AndroidDevice
+    ) -> Dict[str, Dict[str, str | int | float]] | None:
         """Executes 'adb shell procrank' and parses the output."""
         try:
             result = device.adb_command(["shell", "procrank"])
             return self._parse_procrank(result.stdout)
         except AdbError as e:
-            print(f"\n\n========= Issue calling procrank =========\n\n"
-                  f"error: {e}\n\n"
-                  "Procrank might not be available on this device or build. "
-                  "Try `adb shell procrank` to check.")
+            device.logger.error(
+                "Issue calling procrank: %s. "
+                "Procrank might not be available on this device or build.",
+                e,
+            )
             return None
 
     def _insert_data_into_db(

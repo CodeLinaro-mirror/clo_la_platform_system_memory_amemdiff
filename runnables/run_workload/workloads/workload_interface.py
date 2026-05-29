@@ -36,20 +36,10 @@ class Workload(ABC):
 
     def run_workload(self, runnable_data: RunnableData) -> None:
         """Runs the workload."""
-        print(
-            f"\t{TerminalPrintColors.LIGHT_GREY}",
-            f"    └── {self.name}...",
-            TerminalPrintColors.RESET,
-            end="",
-            flush=True,
-        )
+        device = runnable_data.android_device_not_null
+        device.update_progress(f"Running {self.name}.")
         self._run_workload(runnable_data)
-        print(
-            TerminalPrintColors.LIGHT_GREY,
-            "DONE.",
-            TerminalPrintColors.RESET,
-            flush=True,
-        )
+        device.update_progress(f"{self.name} done.")
 
     @abstractmethod
     def _run_workload(self, runnable_data: RunnableData) -> None:

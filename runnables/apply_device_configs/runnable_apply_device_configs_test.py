@@ -30,12 +30,15 @@ class RunnableApplyDeviceConfigsTest(unittest.TestCase):
         # Mock AndroidDevice
         mock_android_device = mock.Mock(spec=AndroidDevice)
         mock_android_device.serial = "test_serial"
+        mock_android_device.logger = mock.Mock()
 
         # Mock RunConfig
         mock_run_config = mock.Mock(spec=RunConfig)
 
         # Mock DeviceConfig
         mock_device_config = mock.Mock(spec=DeviceConfig)
+        mock_device_config.name = "TestConfig"
+        mock_device_config.description = "Test Description"
         mock_device_config.apply = mock.Mock()
         mock_run_config.device_configs = [mock_device_config]
 

@@ -47,13 +47,13 @@ class SystemProbeProcMeminfo(SystemProbe):
 
     def _record_probe_data(
         self,
-        android_device: AndroidDevice,
+        device: AndroidDevice,
         workload: Workload,
         reboot_count: int,
         probe_sample_count: int,
     ) -> None:
         """Fetches, parses, and stores /proc/meminfo data."""
-        parsed_data = self._execute_and_parse_proc_meminfo(android_device)
+        parsed_data = self._execute_and_parse_proc_meminfo(device)
 
         # Calculate mem_used.
         parsed_data["mem_used"] = (
@@ -62,15 +62,12 @@ class SystemProbeProcMeminfo(SystemProbe):
         )
 
         if not parsed_data:
-            print(
-                TerminalPrintColors.RED,
-                f"Problem with running {self.name}. No output.",
-                TerminalPrintColors.RESET,
+            device.logger.error(
+                "Problem with running %s. No output.", self.name,
             )
             return
-
         self._insert_data_into_db(
-            android_device,
+            device,
             parsed_data,
             workload.name,
             reboot_count,
@@ -113,9 +110,7 @@ class SystemProbeProcMeminfo(SystemProbe):
             result = device.adb_command(["shell", "cat", "/proc/meminfo"])
             return self._parse_proc_meminfo(result.stdout)
         except AdbError as e:
-            print(
-                f"\n\n========= Issue calling cat /proc/meminfo =========\n\n"
-                f"error: {e}\n\n")
+            device.logger.error("Issue calling cat /proc/meminfo: %s", e)
             return None
 
     def _insert_data_into_db(

@@ -16,6 +16,7 @@
 #
 import unittest
 import sqlite3
+import logging
 import threading
 from unittest.mock import patch, MagicMock
 from runnables.prompt_device_serial.runnable_prompt_device_serial import process
@@ -30,6 +31,8 @@ class RunnablePromptDeviceSerialTest(unittest.TestCase):
         self.db_connection = sqlite3.connect(":memory:")
         self.progress_updater = MagicMock()
         self.logger = MagicMock()
+        # Suppress error logs to stderr during tests as it confuses TradeFed
+        logging.getLogger("amemdiff").setLevel(logging.CRITICAL)
 
     def tearDown(self):
         self.db_connection.close()

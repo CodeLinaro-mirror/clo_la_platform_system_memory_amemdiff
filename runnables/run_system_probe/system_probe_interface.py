@@ -67,23 +67,14 @@ class SystemProbe(ABC):
         self,
         runnable_data: RunnableData,
     ) -> None:
-        print(
-            f"\t{TerminalPrintColors.LIGHT_GREY}",
-            f"    └── {self.name}...",
-            TerminalPrintColors.RESET,
-            end="",
-        )
+        device = runnable_data.android_device_not_null
+        device.update_progress(f"Running {self.name}.")
         result = self._record_probe_data(
             runnable_data.android_device_not_null,
             runnable_data.workload_not_null,
             runnable_data.reboot_count,
             runnable_data.probe_sample_count,
         )
-        print(
-            TerminalPrintColors.LIGHT_GREY,
-            "DONE.",
-            TerminalPrintColors.RESET,
-            flush=True,
-        )
+        device.update_progress(f"{self.name} done.")
 
         return result

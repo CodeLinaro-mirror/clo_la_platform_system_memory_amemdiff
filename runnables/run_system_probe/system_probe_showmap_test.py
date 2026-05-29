@@ -55,7 +55,8 @@ class SystemProbeShowmapTest(unittest.TestCase):
 -------- -------- -------- -------- -------- -------- -------- -------- -------- --------- --------- --------- -------- -------- -------- ---- ------------------------------
 24030108   745412   389222   400752    55280   136680   152700    12392    10853         0         0         0        0        0   172085 6638 TOTAL
 """
-        parsed_data = probe._parse_showmap_output(mock_output)
+        mock_device = MagicMock()
+        parsed_data = probe._parse_showmap_output(mock_output, mock_device)
 
         self.assertIn('TOTAL', parsed_data)
         self.assertEqual(parsed_data['TOTAL']['virtual_size'], 24030108)
