@@ -20,7 +20,7 @@ from __future__ import annotations
 import time
 import logging
 import sqlite3
-from typing import Optional, TYPE_CHECKING
+from typing import Optional, Final, TYPE_CHECKING
 
 from adb import Adb, AdbError
 from runnables.apply_device_configs import runnable_apply_device_configs
@@ -32,6 +32,9 @@ from utils.inplace_updater import MultithreadedInPlaceUpdater
 
 if TYPE_CHECKING:
     from run_config import RunConfig
+
+
+REBOOT_SETTLE_PERIOD_SECONDS: Final[int] = 300
 
 
 class AndroidDevice:
@@ -63,6 +66,9 @@ class AndroidDevice:
         self.database_connection = database_connection
         self._record_device_details_in_sqlite_db()
         self.post_boot_logcat_log: Optional[str] = None
+        self.reboot_settle_period_seconds: int = REBOOT_SETTLE_PERIOD_SECONDS
+        self.device_progress: int = 0
+        self.device_progress_total: int = 0
 
     @property
     def serial(self) -> str:
@@ -79,11 +85,11 @@ class AndroidDevice:
     def update_progress(
         self,
         message: str,
-        progress: Optional[float] = None,
-        total: Optional[float] = None,
     ):
         self.progress_updater.update(
-            self.device_index, f"[{self.device_name}] {message}", progress, total,
+            self.device_index, f"[{self.device_name}] {message}",
+            self.device_progress,
+            self.device_progress_total,
         )
         self.logger.info("[%s] %s", self.device_name, message)
 
@@ -163,7 +169,6 @@ class AndroidDevice:
 
     def reboot(self) -> None:
         """Reboots the device."""
-        print("Rebooting device and waiting 5 minutes...")
         self.adb_command(["reboot"], check=False)
         self.adb_command(["wait-for-device"], check=False)
 
@@ -183,74 +188,88 @@ class AndroidDevice:
         runnable_prompt_device_serial.process(runnable_data)
         runnable_apply_device_configs.process(runnable_data)
 
-        # Circular reference errors caused by pylint's static analyzer.
-        # pylint: disable=no-member
-        print(
-            TerminalPrintColors.BOLD,
-            TerminalPrintColors.MAGENTA,
-            f"\n\n├────────── Starting Analysis for device "
-            f"{runnable_data.android_device_not_null.device_name} "
-            f"({runnable_data.android_device_not_null.serial}) "
-            f"(page size: {runnable_data.android_device_not_null.page_size:,}) "
-            "─────────┤",
-            TerminalPrintColors.RESET,
-        )
-        # pylint: enable=no-member
+        self.device_progress = 0
+        num_reboots = runnable_data.run_config_not_null.num_reboots
+        num_samples = (
+            runnable_data.run_config_not_null.runs_per_workload)
+        num_workloads = len(
+            runnable_data.run_config_not_null.workloads)
+        num_system_probes = len(runnable_data.run_config_not_null.system_probes)
 
-        for reboot_count in range(
-            1,
-            runnable_data.run_config_not_null.num_reboots + 1
-        ):
+        # For R reboots, take S samples, across W workloads, across SP
+        # system probes. We want each reboot, sample, and workload to count
+        # toward progress and thus we need to calculate the number of those as well.
+        #   Total Progress = R + S + W + SP
+        # reboot
+        #   └─ sample
+        #        └─ workload
+        #            └─ system probe
+        sp_progress = num_reboots * num_samples * num_workloads * num_system_probes
+        w_progress = num_reboots * num_samples * num_workloads
+        s_progress = num_reboots * num_samples
+        r_progress = num_reboots
+        self.device_progress_total = sp_progress + w_progress + s_progress + r_progress
+        self.update_progress(
+            "Starting analysis",
+        )
+        for reboot_count in range(1, num_reboots+1):
+            self.update_progress(
+                "Preparing for analysis by rebooting the device. "
+                f"Reboot {reboot_count} of {num_reboots}.",
+            )
             self.reboot()
+            self.device_progress += 1  # R (reboot) progress
             self.record_logcat_logs()
-            time.sleep(300)
+            self.update_progress(
+                "Reboot complete. Waiting for device to "
+                f"settle ({self.reboot_settle_period_seconds}s).",
+            )
+            time.sleep(self.reboot_settle_period_seconds)
 
             runnable_data.reboot_count = reboot_count
 
+            # Ensure ADB has root after reboot.
             while True:
                 try:
-                    print("Running adb as root after reboot...")
                     self.root()
                     break
                 except AdbError as e:
-                    print(f"Failed to set root after reboot: {e}")
+                    self.logger.error(f"Failed to set root after reboot: {e}")
                     # pylint: disable=bad-builtin
                     input(
                         "Please check device connection and "
                         "press Enter to retry..."
                     )
 
-            print(
-                f"  ├─ Reboot run #{reboot_count} of "
-                f"{runnable_data.run_config_not_null.num_reboots}"
-            )
             for workload in runnable_data.run_config_not_null.workloads:
-                for probe_sample_count in range(
-                    1,
-                    runnable_data.run_config_not_null.runs_per_workload +1
-                ):
+                for probe_sample_count in range(1, num_samples+1):
+                    self.device_progress += 1  # S (sample) progress
                     runnable_data.workload = workload
                     runnable_data.probe_sample_count = probe_sample_count
 
-                    system_probes_print_string = ",".join(
-                        [
-                            p.name for p in
-                            runnable_data.run_config_not_null.system_probes
-                        ]
-                    )
-                    print(
-                        f"    └── [{system_probes_print_string}] + ",
-                        f"{runnable_data.workload_not_null.name}",
-                    )
-
                     # Run workload.
+                    self.update_progress(
+                        f"Running {workload.name}",
+                    )
                     runnable_run_workload.process(runnable_data)
+                    self.device_progress += 1  # W (workload) progress
 
                     # Run system probes.
+                    self.update_progress(
+                        f"{workload.name} complete. Gathering memory "
+                        f"data across {num_system_probes} system probes."
+                    )
                     runnable_run_system_probe.process(runnable_data)
+                    # SP (system probe) progress
+                    self.device_progress += num_system_probes
 
                     # Post process (typically just close the app).
                     runnable_run_workload.post_process(runnable_data)
 
+
+
                 # end for _
             # end for workload
+        # end for reboot_count
+        self.device_progress = self.device_progress_total
+        self.update_progress("Done.")
