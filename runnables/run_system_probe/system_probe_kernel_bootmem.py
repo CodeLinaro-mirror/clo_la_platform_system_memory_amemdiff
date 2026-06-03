@@ -50,22 +50,7 @@ class SystemProbeKernelBootmem(SystemProbe):
 
     def _get_page_sz_kb(self) -> int:
         """Gets the page size in KB."""
-        if self.page_sz_kb:
-            return self.page_sz_kb
-
-        page_sz_str = self._device.adb_command(
-            ["shell", "getconf", "PAGE_SIZE"],
-        ).stdout
-        if not page_sz_str or not page_sz_str.isdigit():
-            print(
-                "adb shell getconf PAGE_SIZE failed; assuming 4k page size",
-                file=sys.stderr,
-            )
-            page_sz = 4096
-        else:
-            page_sz = int(page_sz_str)
-
-        self.page_sz_kb = page_sz >> 10
+        self.page_sz_kb = self._device.page_size >> 10
         return self.page_sz_kb
 
     def _get_swiotlb_sz_kb(self) -> int:

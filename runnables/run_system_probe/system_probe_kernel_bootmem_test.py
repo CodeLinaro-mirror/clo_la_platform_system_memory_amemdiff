@@ -45,22 +45,23 @@ class SystemProbeKernelBootmemTest(unittest.TestCase):
         self.probe = SystemProbeKernelBootmem()
         self.mock_device = MagicMock()
         self.mock_device.serial = "test_serial"
+        self.mock_device.page_size = 4096
         self.mock_device.post_boot_logcat_log = TEST_LOG
         self.mock_workload = MagicMock()
         self.mock_workload.name = "test_workload"
 
-    @patch(
-        "runnables.run_system_probe.system_probe_kernel_bootmem."
-        "SystemProbeKernelBootmem._insert_data_into_db"
-    )
-    def test_fetches_kernel_bootmem_data(
+    def _run_fetches_kernel_bootmem_data_test(
         self,
+        page_size,
+        expected_memmap_sz_kb,
+        expected_early_pcpu_sz_kb,
         mock_insert_db,
     ):
+        self.mock_device.page_size = page_size
         # Mock ADB responses
         def adb_command_side_effect(cmd):
             if "getconf" in cmd and "PAGE_SIZE" in cmd:
-                return MagicMock(stdout="4096")
+                return MagicMock(stdout=str(page_size))
             if "nproc" in cmd and "--all" in cmd:
                 return MagicMock(stdout="8")
             if "cat" in cmd and "/proc/vmstat" in cmd:
@@ -79,11 +80,35 @@ class SystemProbeKernelBootmemTest(unittest.TestCase):
         parsed_data = call_args[0]
 
         # Check some of the parsed values
-        self.assertEqual(parsed_data["memmap_sz_kb"], 8192 * 4)
-        self.assertEqual(parsed_data["early_pcpu_sz_kb"], 448)
+        self.assertEqual(parsed_data["memmap_sz_kb"], expected_memmap_sz_kb)
+        self.assertEqual(parsed_data["early_pcpu_sz_kb"], expected_early_pcpu_sz_kb)
         self.assertEqual(parsed_data["kfence_pool_sz_kb"], 2048)
         self.assertEqual(parsed_data["log_buf_len_kb"], 1024)
         self.assertEqual(parsed_data["crashkernel_sz_kb"], 262144)
+
+    @patch(
+        "runnables.run_system_probe.system_probe_kernel_bootmem."
+        "SystemProbeKernelBootmem._insert_data_into_db"
+    )
+    def test_fetches_kernel_bootmem_data_4kb(self, mock_insert_db):
+        self._run_fetches_kernel_bootmem_data_test(
+            page_size=4096,
+            expected_memmap_sz_kb=8192 * 4,
+            expected_early_pcpu_sz_kb=448,
+            mock_insert_db=mock_insert_db,
+        )
+
+    @patch(
+        "runnables.run_system_probe.system_probe_kernel_bootmem."
+        "SystemProbeKernelBootmem._insert_data_into_db"
+    )
+    def test_fetches_kernel_bootmem_data_16kb(self, mock_insert_db):
+        self._run_fetches_kernel_bootmem_data_test(
+            page_size=16384,
+            expected_memmap_sz_kb=8192 * 16,
+            expected_early_pcpu_sz_kb=1792,
+            mock_insert_db=mock_insert_db,
+        )
 
     @patch(
         "runnables.run_system_probe.system_probe_kernel_bootmem."
