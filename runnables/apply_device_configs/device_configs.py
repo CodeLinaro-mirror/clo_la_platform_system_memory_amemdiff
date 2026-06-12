@@ -142,39 +142,36 @@ class DisableUart(DeviceConfig):
         print("Waiting for device to enter fastboot mode...")
         timeout_seconds = 60
         start_time = time.time()
-        fastboot_serial = None
+        device_confirmed_in_fastboot = False
         time.sleep(2)
 
         while time.time() - start_time < timeout_seconds:
             try:
-                fastboot_devices_result = device.fastboot_command(["devices"])
-                if fastboot_devices_result.stdout:
-                    print(
-                        "Device found in fastboot mode:"
-                        f" {fastboot_devices_result.stdout}"
-                    )
-                    output_parts = fastboot_devices_result.stdout.split()
-                    if output_parts:
-                        fastboot_serial = output_parts[0].strip()
-                        break
+                # This will only succeed if the specific device is in
+                # fastboot mode.
+                completed_process = device.fastboot_command(["devices"])
+                if device.serial in completed_process.stdout:
+                    device_confirmed_in_fastboot = True
+                    break
             except AdbError:
                 pass  # Ignore errors while polling
+            print("fastboot problematic, waiting 2 seconds.")
             time.sleep(2)  # Wait 2 seconds before polling again.
 
-        if not fastboot_serial:
+        if not device_confirmed_in_fastboot:
             print("Timeout: Device did not appear in fastboot mode.")
             return
 
         # Step 3: Disable UART once the device is confirmed to be in fastboot.
         print("Attempting to disable UART...")
         device.fastboot_command(
-            ["-s", fastboot_serial, "oem", "uart", "disable"]
+            ["-s", device.serial, "oem", "uart", "disable"]
         )
         time.sleep(3)
 
         # Optional: Reboot back to the system.
         print("Process complete. Rebooting device to system...")
-        device.fastboot_command(["-s", fastboot_serial, "reboot"])
+        device.fastboot_command(["-s", device.serial, "reboot"])
 
         # Step 4: Wait for the device to return.
         device.wait_for_device()
