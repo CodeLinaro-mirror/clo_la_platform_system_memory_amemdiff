@@ -280,7 +280,7 @@ class SystemProbeShowmap(SystemProbe):
         for object_name, value in parsed_data.items():
             process_name = object_name
             library_name = object_name
-            if object_name.find("=="):
+            if "==" in object_name:
                 process_name_matches = re.findall(r"==(.*)-.*==", object_name)
                 process_name = (
                     process_name_matches[0]
