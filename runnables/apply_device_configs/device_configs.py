@@ -65,11 +65,6 @@ class StayAwakeEnabled(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
         device.adb_command(
             [
@@ -96,12 +91,9 @@ class BackgroundProcessLimit1(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
+        device.update_progress(
+            f"Applying device config: {self.name} - {self.description}")
         device.adb_command(
             [
                 "shell",
@@ -127,19 +119,16 @@ class DisableUart(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
+        device.update_progress(
+            f"Applying device config: {self.name} - {self.description}")
 
         # Step 1: Reboot the device into bootloader mode.
-        print("Attempting to reboot device into bootloader...")
+        device.update_progress("Rebooting to bootloader...")
         device.adb_command(["reboot", "bootloader"])
 
         # Step 2: Wait for the device to appear in fastboot mode.
-        print("Waiting for device to enter fastboot mode...")
+        device.update_progress("Waiting for fastboot...")
         timeout_seconds = 60
         start_time = time.time()
         device_confirmed_in_fastboot = False
@@ -155,22 +144,22 @@ class DisableUart(DeviceConfig):
                     break
             except AdbError:
                 pass  # Ignore errors while polling
-            print("fastboot problematic, waiting 2 seconds.")
+            device.update_progress("fastboot problematic, waiting 2 seconds.")
             time.sleep(2)  # Wait 2 seconds before polling again.
 
         if not device_confirmed_in_fastboot:
-            print("Timeout: Device did not appear in fastboot mode.")
+            device.logger.error("Timeout: Device did not appear in fastboot mode.")
             return
 
         # Step 3: Disable UART once the device is confirmed to be in fastboot.
-        print("Attempting to disable UART...")
+        device.update_progress("Disabling UART...")
         device.fastboot_command(
             ["-s", device.serial, "oem", "uart", "disable"]
         )
         time.sleep(3)
 
         # Optional: Reboot back to the system.
-        print("Process complete. Rebooting device to system...")
+        device.update_progress("Rebooting to system...")
         device.fastboot_command(["-s", device.serial, "reboot"])
 
         # Step 4: Wait for the device to return.
@@ -179,7 +168,7 @@ class DisableUart(DeviceConfig):
         # Dismiss the lock screen.
         time.sleep(10)
         device.adb_command(["shell", "wm", "dismiss-keyguard"])
-        print("Reboot complete.")
+        device.update_progress("UART disabled.")
         time.sleep(2)
 
 
@@ -196,12 +185,9 @@ class DisableMendelExperiments(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
+        device.update_progress(
+            f"Applying device config: {self.name} - {self.description}")
 
         # Step 1: Disable Mendel experiments.
         device.adb_command(
@@ -209,7 +195,7 @@ class DisableMendelExperiments(DeviceConfig):
         )
 
         # Step 2: Reboot the device.
-        print("Rebooting device to apply Mendel experiment settings...")
+        device.update_progress("Rebooting (applying Mendel)...")
         device.adb_command(["reboot"])
 
         # Step 3: Wait for the device to return.
@@ -218,7 +204,7 @@ class DisableMendelExperiments(DeviceConfig):
         # Dismiss the lock screen.
         time.sleep(10)
         device.adb_command(["shell", "wm", "dismiss-keyguard"])
-        print("Reboot complete.")
+        device.update_progress("Mendel disabled.")
         time.sleep(2)
 
 
@@ -235,12 +221,9 @@ class DisableGmsCore(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
+        device.update_progress(
+            f"Applying device config: {self.name} - {self.description}")
         device.adb_command(
             [
                 "shell",
@@ -268,22 +251,25 @@ class SkipSetupWizard(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
+        device.update_progress(
+            f"Applying device config: {self.name} - {self.description}")
 
         # Four corner exit requires ADB as root.
         while True:
             try:
+                device.update_progress("Skipping the setup wizard...")
                 device.root()
                 break
             except AdbError as e:
-                print(f"Error setting root: {e}")
-                input("Check device and press Enter to retry...")
+                device.logger.warning(f"WARNING: Problem setting ADB root. {e}")
+                device.update_progress("WARNING: Problem setting ADB root.")
+                input(
+                    f"[{device.device_name}] Failed to set root. "
+                    "Please check connection and press Enter to retry..."
+                )
 
+        device.update_progress("Skipping the setup wizard...")
         device.adb_command(
             [
                 "shell",
@@ -309,12 +295,9 @@ class DisablePersistentLogging(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print(
-            f"{TerminalPrintColors.BLUE}"
-            f"Applying device config: {self.name} - {self.description}"
-            f"{TerminalPrintColors.RESET}"
-        )
         device = runnable_data.android_device_not_null
+        device.update_progress(
+            f"Applying device config: {self.name} - {self.description}")
         device.adb_command(["shell", "logpersist.stop"])
 
 
@@ -334,8 +317,8 @@ class SetBrightnessTo100(DeviceConfig):
         )
 
     def apply(self, runnable_data: RunnableData) -> None:
-        print("Setting screen brightness to 100%.")
         device = runnable_data.android_device_not_null
+        device.update_progress("Setting screen brightness to 100%.")
         device.adb_command(
             [
                 "shell",

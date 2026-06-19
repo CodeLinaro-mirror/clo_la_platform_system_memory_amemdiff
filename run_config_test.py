@@ -59,7 +59,7 @@ class RunConfigTest(unittest.TestCase):
             {'MockSystemProbe': mock_system_probe}
         ):
 
-            config = run_config.get_run_config(args)
+            config = run_config.get_run_config_unlocked(args)
 
             self.assertEqual(config.runs_per_workload, 1)
             self.assertEqual(len(config.device_configs), 1)
@@ -106,7 +106,7 @@ class RunConfigTest(unittest.TestCase):
             }
         ):
 
-            config = run_config.get_run_config(args)
+            config = run_config.get_run_config_unlocked(args)
 
             self.assertEqual(config.runs_per_workload, 5)
             self.assertEqual(len(config.device_configs), 1)
@@ -138,7 +138,7 @@ class RunConfigTest(unittest.TestCase):
             'run_config.AVAILABLE_DEVICE_CONFIGS',
             {'MockDeviceConfig': mock_device_config}
         ):
-            config = run_config.get_run_config(args)
+            config = run_config.get_run_config_unlocked(args)
             self.assertEqual(len(config.device_configs), 0)
 
 if __name__ == '__main__':

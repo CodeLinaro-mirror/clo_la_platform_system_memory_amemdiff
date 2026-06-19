@@ -15,6 +15,7 @@
 # limitations under the License.
 #
 import unittest
+import threading
 from unittest.mock import patch, MagicMock
 
 from runnables.run_workload.workloads.steady_state_workload import (
@@ -25,6 +26,7 @@ from android_device import AndroidDevice
 class SteadyStateWorkloadTest(unittest.TestCase):
     def setUp(self):
         self.workload = SteadyStateWorkload()
+        self.db_lock = threading.Lock()
         self.mock_db_connection = unittest.mock.MagicMock()
         self.progress_updater = MagicMock()
         self.logger = MagicMock()
@@ -44,7 +46,8 @@ class SteadyStateWorkloadTest(unittest.TestCase):
 
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
-            database_connection=self.mock_db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.mock_db_connection,
             serial="test_serial",
             device_name="test_device",
             adb=mock_adb,
@@ -79,7 +82,8 @@ class SteadyStateWorkloadTest(unittest.TestCase):
 
         runnable_data = RunnableData()
         runnable_data.android_device = AndroidDevice(
-            database_connection=self.mock_db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.mock_db_connection,
             serial="test_serial",
             device_name="test_device",
             adb=mock_adb,

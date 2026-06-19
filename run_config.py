@@ -17,6 +17,7 @@
 import argparse
 import json
 import sqlite3
+import threading
 
 from dataclasses import dataclass
 from typing import List, Dict
@@ -48,6 +49,7 @@ class RunConfig:
     device_configs: List[DeviceConfig]
     cli_flags: argparse.Namespace
     database_connection: sqlite3.Connection
+    db_lock: threading.Lock
 
     def __str__(self):
         formatted_cli_flags = json.dumps(
@@ -110,11 +112,13 @@ def _get_chosen_workloads(args: argparse.Namespace) -> List[Workload]:
     return [SteadyStateWorkload]
 
 
-def get_run_config(args: argparse.Namespace) -> RunConfig:
+def get_run_config_unlocked(args: argparse.Namespace) -> RunConfig:
     """Returns a run config based defaults or overriding args."""
     _ = Adb()
 
-    database_connection = sqlite3.connect(":memory:")
+    # Initialize SQLite DB and its lock.
+    database_connection = sqlite3.connect(":memory:", check_same_thread=False)
+    db_lock = threading.Lock()
 
     # Device configs.
     device_config_classes = _get_chosen_device_configs(args)
@@ -152,4 +156,5 @@ def get_run_config(args: argparse.Namespace) -> RunConfig:
         device_configs=device_configs,
         cli_flags=args,
         database_connection=database_connection,
+        db_lock=db_lock,
     )

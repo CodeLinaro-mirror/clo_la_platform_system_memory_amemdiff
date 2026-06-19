@@ -21,6 +21,7 @@ import os
 import tempfile
 import textwrap
 import shutil
+import threading
 from utils.utils_results import (
     write_device_details_file,
     write_all_results,
@@ -34,6 +35,7 @@ class UtilsResultsTest(unittest.TestCase):
         # directory.
         self.original_cwd = os.getcwd()
         os.chdir(self.test_dir)
+        self.db_lock = threading.Lock()
         self.conn = sqlite3.connect(":memory:")
         self.create_tables()
         self.insert_test_data()
@@ -221,7 +223,11 @@ class UtilsResultsTest(unittest.TestCase):
         output_dir = "output"
         os.makedirs(output_dir)
 
-        write_device_details_file(output_dir, self.conn)
+        write_device_details_file(
+            output_directory=output_dir,
+            database_connection=self.conn,
+            db_lock=self.db_lock,
+        )
 
         output_file = os.path.join(output_dir, "device_details.csv")
         self.assertTrue(os.path.exists(output_file))
@@ -239,7 +245,11 @@ class UtilsResultsTest(unittest.TestCase):
         output_dir = "output"
         os.makedirs(output_dir)
 
-        write_all_results(output_dir, self.conn)
+        write_all_results(
+            output_directory=output_dir,
+            database_connection=self.conn,
+            db_lock=self.db_lock,
+        )
 
         expected_output_files = [
             "results_summary.txt",
@@ -267,7 +277,11 @@ class UtilsResultsTest(unittest.TestCase):
         output_dir = "output"
         os.makedirs(output_dir)
 
-        write_all_results(output_dir, self.conn)
+        write_all_results(
+            output_directory=output_dir,
+            database_connection=self.conn,
+            db_lock=self.db_lock,
+        )
 
         results_summary_path = os.path.join(output_dir, "results_summary.txt")
         self.assertTrue(os.path.exists(results_summary_path))
@@ -319,7 +333,11 @@ class UtilsResultsTest(unittest.TestCase):
              4096, 8192, 256, 512, 128, 1024, 64, 0, 16384, 32768))
         self.conn.commit()
 
-        write_all_results(output_dir, self.conn)
+        write_all_results(
+            output_directory=output_dir,
+            database_connection=self.conn,
+            db_lock=self.db_lock,
+        )
 
         output_file = os.path.join(
             output_dir,

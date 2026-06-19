@@ -21,11 +21,12 @@ import logging
 import os
 import time
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict
 
 from android_device import AndroidDevice
 from adb import Adb
-from run_config import get_run_config
+from run_config import get_run_config_unlocked
 from utils.inplace_updater import MultithreadedInPlaceUpdater
 from runnables.apply_device_configs.device_configs import (
     AVAILABLE_DEVICE_CONFIGS)
@@ -245,7 +246,7 @@ def main(args: argparse.Namespace):
         ]
 
     # Fetch the run configuration.
-    run_config = get_run_config(args)
+    run_config = get_run_config_unlocked(args)
 
     # Initialize progress updater
     progress_updater = MultithreadedInPlaceUpdater(total_threads=len(args.devices) + 1)
@@ -256,7 +257,8 @@ def main(args: argparse.Namespace):
     for i, (device_name, serial) in enumerate(args.devices.items()):
         android_devices.append(
             AndroidDevice(
-                database_connection=run_config.database_connection,
+                db_lock=run_config.db_lock,
+                db_connection=run_config.database_connection,
                 device_name=device_name,
                 serial=serial,
                 adb=adb,
@@ -270,8 +272,17 @@ def main(args: argparse.Namespace):
         android_devices[1].serial = ""
 
     # Run analysis.
-    for device in android_devices:
-        device.fetch_and_store_memory_data(run_config)
+    if args.single_device_mode:
+        for device in android_devices:
+            device.fetch_and_store_memory_data(run_config)
+    else:
+        with ThreadPoolExecutor(max_workers=len(android_devices)) as executor:
+            futures = [
+                executor.submit(device.fetch_and_store_memory_data, run_config)
+                for device in android_devices
+            ]
+            for future in futures:
+                future.result()
 
     # Write results.
     logger.info("Writing result files...")
@@ -280,8 +291,16 @@ def main(args: argparse.Namespace):
         "run_config.txt",
         str(run_config),
     )
-    write_all_results(output_directory, run_config.database_connection)
-    write_device_details_file(output_directory, run_config.database_connection)
+    write_all_results(
+        output_directory=output_directory,
+        database_connection=run_config.database_connection,
+        db_lock=run_config.db_lock,
+    )
+    write_device_details_file(
+        output_directory=output_directory,
+        database_connection=run_config.database_connection,
+        db_lock=run_config.db_lock,
+    )
 
     _print_execution_time(start_time, progress_updater)
 

@@ -19,5 +19,11 @@ from runnables.runnable_data import RunnableData
 
 def process(runnable_data: RunnableData):
     """Runnable to enable/disable configs to improve system stability."""
+    device = runnable_data.android_device_not_null
     for device_config in runnable_data.run_config_not_null.device_configs:
+        device.logger.info(
+            f"Applying device config: {device_config.name} - "
+            f"{device_config.description}"
+        )
+        device.update_progress(f"Config: {device_config.name}")
         device_config.apply(runnable_data)

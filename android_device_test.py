@@ -1,6 +1,7 @@
 import unittest
 import textwrap
 import sqlite3
+import threading
 from unittest.mock import patch, MagicMock, call
 
 from android_device import AndroidDevice
@@ -9,6 +10,7 @@ from adb import AdbError
 
 class AndroidDeviceTest(unittest.TestCase):
     def setUp(self):
+        self.db_lock = threading.Lock()
         self.db_connection = sqlite3.connect(":memory:")
         self.progress_updater = MagicMock()
         self.logger = MagicMock()
@@ -24,7 +26,8 @@ class AndroidDeviceTest(unittest.TestCase):
         ]
 
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -59,7 +62,8 @@ class AndroidDeviceTest(unittest.TestCase):
             MagicMock(stdout=logcat_reboot_output),
         ]
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -99,7 +103,8 @@ class AndroidDeviceTest(unittest.TestCase):
             MagicMock(), # for wait-for-device
         ]
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -115,6 +120,7 @@ class AndroidDeviceTest(unittest.TestCase):
             num_reboots=1,
             cli_flags=MagicMock(),
             database_connection=self.db_connection,
+            db_lock=self.db_lock,
         )
 
         device.fetch_and_store_memory_data(run_config)
@@ -151,7 +157,8 @@ class AndroidDeviceTest(unittest.TestCase):
         ]
 
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -168,6 +175,7 @@ class AndroidDeviceTest(unittest.TestCase):
             num_reboots=1,
             cli_flags=MagicMock(),
             database_connection=self.db_connection,
+            db_lock=self.db_lock,
         )
 
         device.fetch_and_store_memory_data(run_config)
@@ -222,7 +230,8 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_adb.root.side_effect = [None, AdbError("device offline"), None]
 
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -239,6 +248,7 @@ class AndroidDeviceTest(unittest.TestCase):
             num_reboots=1,
             cli_flags=MagicMock(),
             database_connection=self.db_connection,
+            db_lock=self.db_lock,
         )
 
         device.fetch_and_store_memory_data(run_config)
@@ -277,7 +287,8 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_adb.root.side_effect = [None, AdbError("device offline"), None]
 
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -294,6 +305,7 @@ class AndroidDeviceTest(unittest.TestCase):
             num_reboots=1,
             cli_flags=MagicMock(),
             database_connection=self.db_connection,
+            db_lock=self.db_lock,
         )
 
         device.fetch_and_store_memory_data(run_config)
@@ -335,7 +347,8 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_adb.root.side_effect = [None, AdbError("device offline"), None]
 
         device = AndroidDevice(
-            database_connection=self.db_connection,
+            db_lock=self.db_lock,
+            db_connection=self.db_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -352,6 +365,7 @@ class AndroidDeviceTest(unittest.TestCase):
             num_reboots=1,
             cli_flags=MagicMock(),
             database_connection=self.db_connection,
+            db_lock=self.db_lock,
         )
 
         device.fetch_and_store_memory_data(run_config)
@@ -371,7 +385,8 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_connection.cursor.return_value = mock_cursor
 
         AndroidDevice(
-            database_connection=mock_connection,
+            db_lock=MagicMock(),
+            db_connection=mock_connection,
             serial="test_serial",
             device_name="test_device_name",
             adb=mock_adb,
@@ -383,23 +398,23 @@ class AndroidDeviceTest(unittest.TestCase):
         mock_connection.cursor.assert_called_once()
         create_table_call = call(
             """\
-            CREATE TABLE IF NOT EXISTS device_details (
-                id INTEGER PRIMARY KEY,
-                device_name TEXT NOT NULL,
-                serial TEXT,
-                page_size INTEGER,
-                build_fingerprint TEXT
-            )""")
+                CREATE TABLE IF NOT EXISTS device_details (
+                    id INTEGER PRIMARY KEY,
+                    device_name TEXT NOT NULL,
+                    serial TEXT,
+                    page_size INTEGER,
+                    build_fingerprint TEXT
+                )""")
 
         insert_call = call(
             """\
-            INSERT INTO device_details (
-                device_name,
-                serial,
-                page_size,
-                build_fingerprint
-            ) VALUES (?, ?, ?, ?)
-            """,
+                INSERT INTO device_details (
+                    device_name,
+                    serial,
+                    page_size,
+                    build_fingerprint
+                ) VALUES (?, ?, ?, ?)
+                """,
             ("test_device_name", "test_serial", 4096, "test_fingerprint")
         )
         mock_cursor.execute.assert_has_calls([create_table_call, insert_call])

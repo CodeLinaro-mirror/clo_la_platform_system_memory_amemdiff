@@ -98,7 +98,7 @@ class SystemProbeShowmap(SystemProbe):
 
     def _record_probe_data(
         self,
-        android_device: AndroidDevice,
+        device: AndroidDevice,
         workload: Workload,
         reboot_count: int,
         probe_sample_count: int,
@@ -108,7 +108,7 @@ class SystemProbeShowmap(SystemProbe):
         Defaults to fetch showmap data from system_server.
 
         Args:
-          android_device: device under test.
+          device: device under test.
           workload: relevant device workload for which this probe will
             then extract memory results from.
           reboot_count: number of reboots that have occurred thus far.
@@ -118,30 +118,35 @@ class SystemProbeShowmap(SystemProbe):
         # Showmap requires adb to be running as root.
         while True:
             try:
-                android_device.root(quiet_terminal_output=True)
+                device.root(quiet_terminal_output=True)
                 break
             except AdbError as e:
-                print(f"Error setting root: {e}")
-                input("Check device and press Enter to retry...")
+                device.update_progress("Waiting for user intervention (root failed)...")
+                device.logger.error("Error setting root: %s", e)
+                # TODO(b/512927194): This is a problem now that amemdiff
+                # is multithreaded. Specifically, the user may be prompted
+                # briefly on one thread for a given device while the other
+                # device+thread continue working just fine.
+                input(
+                    f"[{device.device_name}] Failed to set root. "
+                    "Please check connection and press Enter to retry..."
+                )
 
-        process_name = self._get_process_name_for_showmap(android_device)
+        process_name = self._get_process_name_for_showmap(device)
         raw_showmap_output = self._execute_showmap(
-            android_device, process_name)
+            device, process_name)
         if not raw_showmap_output:
-            print(
-                f"\t{TerminalPrintColors.RED}",
-                f"Problem with running {self.name}. No output.",
-                TerminalPrintColors.RESET,
+            device.logger.error(
+                "Problem with running %s. No output.", self.name,
             )
         else:
-            parsed_data = self._parse_showmap_output(raw_showmap_output)
+            parsed_data = self._parse_showmap_output(raw_showmap_output, device)
             self._insert_data_into_db(
-                android_device.device_name,
+                device,
                 parsed_data,
                 workload.name,
                 reboot_count,
                 probe_sample_count,
-                android_device.database_connection,
             )
 
     def _execute_showmap(self, device: AndroidDevice, process_name: str) -> str | None:
@@ -156,7 +161,11 @@ class SystemProbeShowmap(SystemProbe):
             return None
 
     # pylint: disable=too-many-locals
-    def _parse_showmap_output(self, output_str: str) -> Dict[str, Any]:
+    def _parse_showmap_output(
+        self,
+        output_str: str,
+        device: AndroidDevice,
+    ) -> Dict[str, Any]:
         """Parses the raw string showmap output into structured data.
 
         Args:
@@ -197,10 +206,13 @@ class SystemProbeShowmap(SystemProbe):
                     total_data["object_name"] = "TOTAL"
                     parsed_data["TOTAL"] = total_data
                 else:
-                    print(
+                    device.logger.warning(
                         "Warning: Could not parse TOTAL line due to unexpected "
-                        "number of values.",
-                        file=sys.stderr,
+                        "number of values."
+                    )
+                    device.update_progress(
+                        "Warning: Could not parse TOTAL line due to unexpected "
+                        "number of values."
                     )
                 continue
 
@@ -233,120 +245,120 @@ class SystemProbeShowmap(SystemProbe):
 
         return parsed_data
 
-    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
-        device_name: str,
+        device: AndroidDevice,
         parsed_data: Dict[str, int],
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
-        database_connection: sqlite3.Connection,
     ):
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
-        device_name = device_name.replace(' ', '_')
+        device_name = device.device_name.replace(" ", "_")
 
         # Create DB if it doesn't exist
-        cursor = database_connection.cursor()
-        cursor.execute("""\
-        CREATE TABLE IF NOT EXISTS showmap (
-            id INTEGER PRIMARY KEY,
-            timestamp TEXT NOT NULL,
-            reboot_count INTEGER NOT NULL,
-            probe_sample_count INTEGER NOT NULL,
-            device_name TEXT NOT NULL,
-            workload_name TEXT,
-            object_name TEXT,
-            process_name TEXT,
-            library_name TEXT,
-            virtual_size INTEGER,
-            RSS INTEGER,
-            PSS INTEGER,
-            shared_clean INTEGER,
-            shared_dirty INTEGER,
-            private_clean INTEGER,
-            private_dirty INTEGER,
-            swap INTEGER,
-            swapPSS INTEGER,
-            Anon_HugePages INTEGER,
-            Shmem_PmdMapped INTEGER,
-            File_PmdMapped INTEGER,
-            Shared_Hugetlb INTEGER,
-            Private_Hugetlb INTEGER,
-            Locked INTEGER,
-            object_count INTEGER
-        )""")
+        with device.db_lock:
+            cursor = device.db_connection.cursor()
+            cursor.execute("""\
+            CREATE TABLE IF NOT EXISTS showmap (
+                id INTEGER PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                reboot_count INTEGER NOT NULL,
+                probe_sample_count INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                workload_name TEXT,
+                object_name TEXT,
+                process_name TEXT,
+                library_name TEXT,
+                virtual_size INTEGER,
+                RSS INTEGER,
+                PSS INTEGER,
+                shared_clean INTEGER,
+                shared_dirty INTEGER,
+                private_clean INTEGER,
+                private_dirty INTEGER,
+                swap INTEGER,
+                swapPSS INTEGER,
+                Anon_HugePages INTEGER,
+                Shmem_PmdMapped INTEGER,
+                File_PmdMapped INTEGER,
+                Shared_Hugetlb INTEGER,
+                Private_Hugetlb INTEGER,
+                Locked INTEGER,
+                object_count INTEGER
+            )""")
 
-        for object_name, value in parsed_data.items():
-            process_name = object_name
-            library_name = object_name
-            if "==" in object_name:
-                process_name_matches = re.findall(r"==(.*)-.*==", object_name)
-                process_name = (
-                    process_name_matches[0]
-                    if process_name_matches
-                    else object_name
+            for object_name, value in parsed_data.items():
+                process_name = object_name
+                library_name = object_name
+                if "==" in object_name:
+                    process_name_matches = re.findall(r"==(.*)-.*==", object_name)
+                    process_name = (
+                        process_name_matches[0]
+                        if process_name_matches
+                        else object_name
+                    )
+                    library_name_matches = re.findall(r".*==(.*)", object_name)
+                    library_name = (
+                        library_name_matches[0] if
+                        library_name_matches else
+                        object_name
+                    )
+                row_data = (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    object_name,
+                    process_name,
+                    library_name,
+                    value["virtual_size"],
+                    value["RSS"],
+                    value["PSS"],
+                    value["shared_clean"],
+                    value["shared_dirty"],
+                    value["private_clean"],
+                    value["private_dirty"],
+                    value["swap"],
+                    value["swapPSS"],
+                    value["Anon_HugePages"],
+                    value["Shmem_PmdMapped"],
+                    value["File_PmdMapped"],
+                    value["Shared_Hugetlb"],
+                    value["Private_Hugetlb"],
+                    value["Locked"],
+                    value["object_count"],
                 )
-                library_name_matches = re.findall(r".*==(.*)", object_name)
-                library_name = (
-                    library_name_matches[0] if
-                    library_name_matches else
-                    object_name
-                )
-            row_data = (
-                timestamp,
-                reboot_count,
-                probe_sample_count,
-                device_name,
-                workload_name,
-                object_name,
-                process_name,
-                library_name,
-                value["virtual_size"],
-                value["RSS"],
-                value["PSS"],
-                value["shared_clean"],
-                value["shared_dirty"],
-                value["private_clean"],
-                value["private_dirty"],
-                value["swap"],
-                value["swapPSS"],
-                value["Anon_HugePages"],
-                value["Shmem_PmdMapped"],
-                value["File_PmdMapped"],
-                value["Shared_Hugetlb"],
-                value["Private_Hugetlb"],
-                value["Locked"],
-                value["object_count"],
-            )
-            insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
-            sql = f"""\
-            INSERT INTO showmap (
-                timestamp,
-                reboot_count,
-                probe_sample_count,
-                device_name,
-                workload_name,
-                object_name,
-                process_name,
-                library_name,
-                virtual_size,
-                RSS,
-                PSS,
-                shared_clean,
-                shared_dirty,
-                private_clean,
-                private_dirty,
-                swap,
-                swapPSS,
-                Anon_HugePages,
-                Shmem_PmdMapped,
-                File_PmdMapped,
-                Shared_Hugetlb,
-                Private_Hugetlb,
-                Locked,
-                object_count
-            ) VALUES ({insert_into_column_placeholders})
-            """
-            cursor.execute(sql, row_data)
-        database_connection.commit()
+                insert_into_column_placeholders = ", ".join(["?"] * len(row_data))
+                sql = f"""\
+                INSERT INTO showmap (
+                    timestamp,
+                    reboot_count,
+                    probe_sample_count,
+                    device_name,
+                    workload_name,
+                    object_name,
+                    process_name,
+                    library_name,
+                    virtual_size,
+                    RSS,
+                    PSS,
+                    shared_clean,
+                    shared_dirty,
+                    private_clean,
+                    private_dirty,
+                    swap,
+                    swapPSS,
+                    Anon_HugePages,
+                    Shmem_PmdMapped,
+                    File_PmdMapped,
+                    Shared_Hugetlb,
+                    Private_Hugetlb,
+                    Locked,
+                    object_count
+                ) VALUES ({insert_into_column_placeholders})
+                """
+                cursor.execute(sql, row_data)
+            device.db_connection.commit()
+        # end with device.db_lock

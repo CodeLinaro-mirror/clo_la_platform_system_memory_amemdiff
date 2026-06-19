@@ -47,7 +47,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
     # pylint: disable=too-many-locals
     def _record_probe_data(
         self,
-        android_device: AndroidDevice,
+        device: AndroidDevice,
         workload: Workload,
         reboot_count: int,
         probe_sample_count: int,
@@ -62,21 +62,13 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 "tail -n +2 | "
                 "awk '{print $5 \" \" $1}'"
             )
-            result = android_device.adb_command(["shell", procrank_cmd])
+            result = device.adb_command(["shell", procrank_cmd])
             lines = [line for line in result.stdout.strip().split("\n") if line]
             if not lines:
-                print(
-                    TerminalPrintColors.RED,
-                    "Problem with running procrank to get PIDs. No output.",
-                    TerminalPrintColors.RESET,
-                )
+                device.logger.error("Problem with running procrank to get PIDs. No output.")
                 return None
         except AdbError as e:
-            print(
-                TerminalPrintColors.RED,
-                f"Problem with running procrank to get PIDs. error: {e}",
-                TerminalPrintColors.RESET,
-            )
+            device.logger.error("Problem with running procrank to get PIDs. error: %s", e)
             return None
 
         all_processes_meminfo: Dict[str, Dict[str, int]] = {}
@@ -91,25 +83,25 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
                 continue
 
             parsed_data = self._execute_and_parse_dumpsys_meminfo_for_process(
-                android_device, pid, process_name)
+                device, pid, process_name)
             if parsed_data:
                 all_processes_meminfo[process_name] = parsed_data
 
         if not all_processes_meminfo:
-            print(
-                TerminalPrintColors.RED,
-                f"Problem with running {self.name}. No output.",
-                TerminalPrintColors.RESET,
+            device.update_progress(
+                f"Problem with running {self.name}. No output."
+            )
+            device.logger.warning(
+                "Problem with running %s. No output.", self.name,
             )
             return None
 
         self._insert_data_into_db(
             all_processes_meminfo,
-            android_device.device_name,
+            device,
             workload.name,
             reboot_count,
             probe_sample_count,
-            android_device.database_connection,
         )
         return None
 
@@ -196,88 +188,87 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             result = device.adb_command(["shell", "dumpsys", "meminfo", str(pid)])
             return self._parse_dumpsys_meminfo(result.stdout)
         except AdbError as e:
-            print(
-                "\n\n========= Issue calling dumpsys meminfo for "
-                f"{pid} ({process_name}) =========\n\n"
-                f"error: {e}\n\n"
+            device.logger.error(
+                "Issue calling dumpsys meminfo for %d (%s): %s",
+                pid, process_name, e
             )
             return None
 
-    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
         all_processes_meminfo: Dict[str, Dict[str, int]],
-        device_name: str,
+        device: AndroidDevice,
         workload_name: str,
         reboot_count: int,
         probe_sample_count: int,
-        database_connection: sqlite3.Connection,
     ) -> None:
         timestamp = datetime.now().strftime("%m_%d_%Y_%H%M%S.%f")[:-2]
-        device_name = device_name.replace(' ', '_')
+        device_name = device.device_name.replace(" ", "_")
 
         # Create DB if it doesn't exist
-        cursor = database_connection.cursor()
-        cursor.execute(
-            """\
-            CREATE TABLE IF NOT EXISTS dumpsys_meminfo (
-                id INTEGER PRIMARY KEY,
-                timestamp TEXT NOT NULL,
-                reboot_count INTEGER NOT NULL,
-                probe_sample_count INTEGER NOT NULL,
-                device_name TEXT NOT NULL,
-                workload_name TEXT,
-                process_name TEXT,
-                memory_type TEXT,
-                pss_total INTEGER,
-                private_dirty INTEGER,
-                private_clean INTEGER,
-                swap_dirty INTEGER,
-                rss_total INTEGER,
-                heap_size INTEGER,
-                heap_alloc INTEGER,
-                heap_free INTEGER
-            )""")
-        for process_name, memory_data in all_processes_meminfo.items():
-            for memory_type, memory_value in memory_data.items():
-                row_data = (
-                    timestamp,
-                    reboot_count,
-                    probe_sample_count,
-                    device_name,
-                    workload_name,
-                    process_name,
-                    memory_type,
-                    memory_value["pss_total"],
-                    memory_value["private_dirty"],
-                    memory_value["private_clean"],
-                    memory_value["swap_dirty"],
-                    memory_value["rss_total"],
-                    memory_value["heap_size"],
-                    memory_value["heap_alloc"],
-                    memory_value["heap_free"],
-                )
-                insert_into_column_placeholders = (
-                    ", ".join(["?"] * len(row_data))
-                )
-                sql = f"""\
-                INSERT INTO dumpsys_meminfo (
-                  timestamp,
-                  reboot_count,
-                  probe_sample_count,
-                  device_name,
-                  workload_name,
-                  process_name,
-                  memory_type,
-                  pss_total,
-                  private_dirty,
-                  private_clean,
-                  swap_dirty,
-                  rss_total,
-                  heap_size,
-                  heap_alloc,
-                  heap_free
-                ) VALUES ({insert_into_column_placeholders})
-                """
-                cursor.execute(sql, row_data)
-        database_connection.commit()
+        with device.db_lock:
+            cursor = device.db_connection.cursor()
+            cursor.execute(
+                """\
+                CREATE TABLE IF NOT EXISTS dumpsys_meminfo (
+                    id INTEGER PRIMARY KEY,
+                    timestamp TEXT NOT NULL,
+                    reboot_count INTEGER NOT NULL,
+                    probe_sample_count INTEGER NOT NULL,
+                    device_name TEXT NOT NULL,
+                    workload_name TEXT,
+                    process_name TEXT,
+                    memory_type TEXT,
+                    pss_total INTEGER,
+                    private_dirty INTEGER,
+                    private_clean INTEGER,
+                    swap_dirty INTEGER,
+                    rss_total INTEGER,
+                    heap_size INTEGER,
+                    heap_alloc INTEGER,
+                    heap_free INTEGER
+                )""")
+            for process_name, memory_data in all_processes_meminfo.items():
+                for memory_type, memory_value in memory_data.items():
+                    row_data = (
+                        timestamp,
+                        reboot_count,
+                        probe_sample_count,
+                        device_name,
+                        workload_name,
+                        process_name,
+                        memory_type,
+                        memory_value["pss_total"],
+                        memory_value["private_dirty"],
+                        memory_value["private_clean"],
+                        memory_value["swap_dirty"],
+                        memory_value["rss_total"],
+                        memory_value["heap_size"],
+                        memory_value["heap_alloc"],
+                        memory_value["heap_free"],
+                    )
+                    insert_into_column_placeholders = (
+                        ", ".join(["?"] * len(row_data))
+                    )
+                    sql = f"""\
+                    INSERT INTO dumpsys_meminfo (
+                      timestamp,
+                      reboot_count,
+                      probe_sample_count,
+                      device_name,
+                      workload_name,
+                      process_name,
+                      memory_type,
+                      pss_total,
+                      private_dirty,
+                      private_clean,
+                      swap_dirty,
+                      rss_total,
+                      heap_size,
+                      heap_alloc,
+                      heap_free
+                    ) VALUES ({insert_into_column_placeholders})
+                    """
+                    cursor.execute(sql, row_data)
+            device.db_connection.commit()
+        # end with device.db_lock

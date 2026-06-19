@@ -37,7 +37,7 @@ class AmemdiffTest(unittest.TestCase):
         )
 
     # pylint: disable=too-many-positional-arguments
-    @patch('amemdiff.get_run_config')
+    @patch('amemdiff.get_run_config_unlocked')
     @patch('amemdiff.AndroidDevice')
     @patch('amemdiff.write_all_results')
     @patch('amemdiff.write_device_details_file')
@@ -54,7 +54,7 @@ class AmemdiffTest(unittest.TestCase):
         mock_write_device_details_file,
         mock_write_all_results,
         mock_android_device,
-        mock_get_run_config
+        mock_get_run_config,
     ):
         """Test that main function writes the run_config.txt file."""
         # Arrange
@@ -69,6 +69,8 @@ class AmemdiffTest(unittest.TestCase):
         mock_run_config = MagicMock()
         mock_run_config.__str__.return_value = run_config_str
         mock_get_run_config.return_value = mock_run_config
+        mock_lock = MagicMock()
+        mock_run_config.db_lock = mock_lock
 
         mock_device = MagicMock()
         mock_device.get_results.return_value = ["result1", "result2"]
@@ -89,10 +91,14 @@ class AmemdiffTest(unittest.TestCase):
             expected_dir, 'run_config.txt', run_config_str
         )
         mock_write_all_results.assert_called_with(
-            expected_dir, mock_run_config.database_connection
+            output_directory=expected_dir,
+            database_connection=mock_run_config.database_connection,
+            db_lock=mock_lock,
         )
         mock_write_device_details_file.assert_called_with(
-            expected_dir, mock_run_config.database_connection
+            output_directory=expected_dir,
+            database_connection=mock_run_config.database_connection,
+            db_lock=mock_lock,
         )
 
     @patch('amemdiff.logging.basicConfig')
@@ -117,7 +123,7 @@ class AmemdiffTest(unittest.TestCase):
         )
         self.assertEqual(logger, amemdiff.logging.getLogger("amemdiff"))
 
-    @patch('amemdiff.get_run_config')
+    @patch('amemdiff.get_run_config_unlocked')
     def test_main_exits_not_enough_devices(self, _mock_get_run_config):
         """Test that main exits if fewer than 2 devices are provided."""
         args = argparse.Namespace(
@@ -138,7 +144,7 @@ class AmemdiffTest(unittest.TestCase):
             ),
         )
 
-    @patch('amemdiff.get_run_config')
+    @patch('amemdiff.get_run_config_unlocked')
     def test_main_exits_too_many_devices(self, _mock_get_run_config):
         """Test that main exits if more than 2 devices are provided."""
         args = argparse.Namespace(

@@ -16,6 +16,7 @@
 #
 import unittest
 from unittest.mock import MagicMock, patch
+from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_proc_meminfo import (
     SystemProbeProcMeminfo)
 
@@ -60,6 +61,11 @@ AnotherInvalid
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test_device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         parsed_data = {
             "mem_total": 1000,
             "mem_free": 500
@@ -67,12 +73,11 @@ AnotherInvalid
 
         # Act
         self.probe._insert_data_into_db(
-            device_name="test_device",
+            device=mock_device,
             parsed_data=parsed_data,
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=2,
-            database_connection=mock_conn,
         )
 
         # Assert
@@ -97,14 +102,18 @@ AnotherInvalid
         mock_cursor = MagicMock()
         mock_conn.cursor.return_value = mock_cursor
 
+        mock_device = MagicMock(spec=AndroidDevice)
+        mock_device.device_name = "test device"
+        mock_device.db_connection = mock_conn
+        mock_device.db_lock = MagicMock()
+
         # Act
         self.probe._insert_data_into_db(
-            device_name="test device",
+            device=mock_device,
             parsed_data={"mem_total": 1000},
             workload_name="test_workload",
             reboot_count=1,
             probe_sample_count=1,
-            database_connection=mock_conn,
         )
 
         # Assert
