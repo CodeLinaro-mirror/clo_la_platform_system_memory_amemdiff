@@ -16,13 +16,11 @@
 #
 
 from datetime import datetime
-import sqlite3
 from typing import Dict
 from adb import AdbError
 from android_device import AndroidDevice
 from runnables.run_system_probe.system_probe_interface import SystemProbe
 from runnables.run_workload.workloads.workload_interface import Workload
-from utils.utils_terminal import TerminalPrintColors
 
 
 # pylint: disable=too-few-public-methods
@@ -65,10 +63,12 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             result = device.adb_command(["shell", procrank_cmd])
             lines = [line for line in result.stdout.strip().split("\n") if line]
             if not lines:
-                device.logger.error("Problem with running procrank to get PIDs. No output.")
+                device.logger.error(
+                    "Problem with running procrank to get PIDs. No output.")
                 return None
         except AdbError as e:
-            device.logger.error("Problem with running procrank to get PIDs. error: %s", e)
+            device.logger.error(
+                "Problem with running procrank to get PIDs. error: %s", e)
             return None
 
         all_processes_meminfo: Dict[str, Dict[str, int]] = {}
@@ -185,7 +185,8 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
     ) -> Dict[str, Dict[str, int]] | None:
         """Executes 'adb shell dumpsys meminfo <pid>' and parses the output."""
         try:
-            result = device.adb_command(["shell", "dumpsys", "meminfo", str(pid)])
+            result = device.adb_command(
+                ["shell", "dumpsys", "meminfo", str(pid)])
             return self._parse_dumpsys_meminfo(result.stdout)
         except AdbError as e:
             device.logger.error(
@@ -194,6 +195,7 @@ class SystemProbeDumpsysMeminfo(SystemProbe):
             )
             return None
 
+    # pylint: disable=too-many-positional-arguments
     def _insert_data_into_db(
         self,
         all_processes_meminfo: Dict[str, Dict[str, int]],

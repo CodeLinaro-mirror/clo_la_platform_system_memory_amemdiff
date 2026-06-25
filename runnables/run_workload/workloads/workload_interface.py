@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from runnables.runnable_data import RunnableData
 
 from abc import ABC, abstractmethod
-from utils.utils_terminal import TerminalPrintColors
 # pylint: enable=wrong-import-position
 
 

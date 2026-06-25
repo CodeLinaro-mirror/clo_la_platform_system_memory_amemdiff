@@ -27,7 +27,6 @@ import time
 from abc import ABC, abstractmethod
 
 from adb import AdbError
-from utils.utils_terminal import TerminalPrintColors
 # pylint: enable=wrong-import-position
 
 AVAILABLE_DEVICE_CONFIGS = {}
@@ -148,7 +147,8 @@ class DisableUart(DeviceConfig):
             time.sleep(2)  # Wait 2 seconds before polling again.
 
         if not device_confirmed_in_fastboot:
-            device.logger.error("Timeout: Device did not appear in fastboot mode.")
+            device.logger.error(
+                "Timeout: Device did not appear in fastboot mode.")
             return
 
         # Step 3: Disable UART once the device is confirmed to be in fastboot.

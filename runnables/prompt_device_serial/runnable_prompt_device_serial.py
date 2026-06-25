@@ -22,7 +22,7 @@ def process(runnable_data: RunnableData):
     """Runnable to ensure a stable connection with the device."""
     device = runnable_data.android_device_not_null
     if not device.serial:
-        device.serial = prompt_for_device_serial()
+        device.serial = prompt_for_device_serial(device)
 
     while True:
         try:
@@ -43,5 +43,5 @@ def process(runnable_data: RunnableData):
                 "device connection. Error: %s", e,
             )
 
-        serial = prompt_for_device_serial()
+        serial = prompt_for_device_serial(device)
         device.serial = serial
