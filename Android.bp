@@ -127,6 +127,15 @@ python_test_host {
 }
 
 python_test_host {
+    name: "amemdiff_system_probe_slab_test",
+    main: "runnables/run_system_probe/system_probe_slab_test.py",
+    srcs: [
+        "runnables/run_system_probe/system_probe_slab_test.py",
+    ],
+    libs: ["amemdiff_lib"],
+}
+
+python_test_host {
     name: "amemdiff_system_probe_procrank_test",
     main: "runnables/run_system_probe/system_probe_procrank_test.py",
     srcs: [
