@@ -23,6 +23,7 @@ from runnables.run_system_probe.system_probe_dumpsys_meminfo import (
     SystemProbeDumpsysMeminfo)
 from runnables.run_system_probe.system_probe_kernel_bootmem import (
     SystemProbeKernelBootmem)
+from runnables.run_system_probe.system_probe_slab import SystemProbeSlab
 
 
 # A dict of all available system probes that can be used.
@@ -32,4 +33,5 @@ AVAILABLE_SYSTEM_PROBES = {
       SystemProbeProcrank.__name__: SystemProbeProcrank,
       SystemProbeDumpsysMeminfo.__name__: SystemProbeDumpsysMeminfo,
       SystemProbeKernelBootmem.__name__: SystemProbeKernelBootmem,
+      SystemProbeSlab.__name__: SystemProbeSlab,
 }
